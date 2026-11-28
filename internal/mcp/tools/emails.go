@@ -1,16 +1,21 @@
 package tools
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/outlet-sh/outlet/internal/access"
 	"github.com/outlet-sh/outlet/internal/db"
 	"github.com/outlet-sh/outlet/internal/mcp/mcpctx"
+	"github.com/outlet-sh/outlet/internal/services/email"
+	"github.com/outlet-sh/outlet/internal/services/listexport"
 	"github.com/outlet-sh/outlet/internal/utils"
 
 	"github.com/google/uuid"
@@ -45,9 +50,20 @@ func generateSlug(name string) string {
 	return slug
 }
 
+// sameBrand refuses a record of another brand as not found. The gate
+// checked the caller's access to this call's brand; every record ID the
+// caller hands a tool must belong to that brand too.
+func sameBrand(ctx context.Context, toolCtx *mcpctx.ToolContext, rec access.Record, id, what string) error {
+	err := access.SameBrand(ctx, toolCtx.DB(), rec, id, toolCtx.BrandID(ctx))
+	if errors.Is(err, access.ErrNotFound) {
+		return mcpctx.NewNotFoundError(fmt.Sprintf("%s %s not found", what, id))
+	}
+	return err
+}
+
 // emailActions defines valid actions for each email resource.
 var emailActions = map[string][]string{
-	"list":       {"create", "list", "get", "update", "delete", "stats", "subscribers", "subscribe", "unsubscribe"},
+	"list":       {"create", "list", "get", "update", "delete", "stats", "subscribers", "subscribe", "unsubscribe", "export"},
 	"sequence":   {"create", "list", "get", "update", "delete", "stats"},
 	"template":   {"create", "list", "get", "update", "delete"},
 	"enrollment": {"enroll", "unenroll", "pause", "resume", "list"},
@@ -67,12 +83,13 @@ type EmailInput struct {
 	Name                string `json:"name,omitempty" jsonschema:"Name for list or sequence (create/update)"`
 	Description         string `json:"description,omitempty" jsonschema:"List description"`
 	DoubleOptin         *bool  `json:"double_optin,omitempty" jsonschema:"Require email confirmation (list)"`
+	Kind                string `json:"kind,omitempty" jsonschema:"List kind to show (list.list): subscribers (newsletter lists, people who signed up) or outreach (prospects for Outbound, who never signed up); empty: every list"`
 	ConfirmationSubject string `json:"confirmation_subject,omitempty" jsonschema:"Custom subject for double opt-in confirmation email (list.update)"`
 	ConfirmationBody    string `json:"confirmation_body,omitempty" jsonschema:"Custom HTML body for double opt-in confirmation email. Use {{confirm_url}} for the confirmation link (list.update)"`
 
 	// Sequence fields
 	ListID       string `json:"list_id,omitempty" jsonschema:"List ID to attach sequence to (sequence.create) or filter by (sequence.list)"`
-	TriggerEvent string `json:"trigger_event,omitempty" jsonschema:"Event that starts sequence: on_subscribe, on_purchase, manual"`
+	TriggerEvent string `json:"trigger_event,omitempty" jsonschema:"Event that starts sequence: signup (when a subscription to the list becomes active) or manual"`
 	SequenceType string `json:"sequence_type,omitempty" jsonschema:"Type: lifecycle, promotional, transactional"`
 	Active       *bool  `json:"active,omitempty" jsonschema:"Whether resource is active"`
 
@@ -87,15 +104,16 @@ type EmailInput struct {
 	// Pagination fields for list.subscribers
 	Page     int    `json:"page,omitempty" jsonschema:"Page number (default: 1)"`
 	PageSize int    `json:"page_size,omitempty" jsonschema:"Items per page (default: 20, max: 100)"`
-	Status   string `json:"status,omitempty" jsonschema:"Filter by status: active, pending, unsubscribed (list.subscribers, queue.list)"`
+	Status   string `json:"status,omitempty" jsonschema:"Filter by status: active, pending, unsubscribed (list.subscribers, list.export, queue.list)"`
+	Cursor   string `json:"cursor,omitempty" jsonschema:"Where to continue an export: the next_cursor of the previous list.export call"`
 
 	// Contact/Subscribe fields
 	Email     string `json:"email,omitempty" jsonschema:"Email address (list.subscribe, list.unsubscribe)"`
 	ContactID string `json:"contact_id,omitempty" jsonschema:"Contact ID (enrollment operations, queue.list filter)"`
 
 	// Entry rule fields
-	TriggerType string `json:"trigger_type,omitempty" jsonschema:"Trigger type: list_subscribe, sequence_complete, tag_added (entry_rule.create)"`
-	SourceID    string `json:"source_id,omitempty" jsonschema:"Source ID (list ID or sequence ID) for the trigger (entry_rule.create)"`
+	TriggerType string `json:"trigger_type,omitempty" jsonschema:"When the rule starts its sequence for a contact: list_join (a subscription to the list becomes active), sequence_complete (the contact finishes the sequence), tag_added (the contact is given the tag) (entry_rule.create)"`
+	SourceID    string `json:"source_id,omitempty" jsonschema:"What the trigger waits on: the list ID (list_join), the sequence ID (sequence_complete) or the tag (tag_added) (entry_rule.create)"`
 	Priority    int    `json:"priority,omitempty" jsonschema:"Rule priority (higher runs first, default: 10)"`
 }
 
@@ -113,21 +131,22 @@ Resources:
 - sequence: Automated drip campaigns attached to lists
 - template: Individual emails within a sequence
 - enrollment: Manage contact sequence enrollments
-- entry_rule: Automatic enrollment rules for sequences
+- entry_rule: Automatic enrollment rules for sequences: start a sequence for a contact when a list subscription becomes active (list_join), another sequence is finished (sequence_complete) or a tag is added (tag_added)
 - queue: Pending/scheduled emails
 
 Actions and Required Fields:
 
 LIST RESOURCE:
 - list.create: Create an email list (requires: name)
-- list.list: List all email lists
-- list.get: Get an email list (requires: id)
+- list.list: List email lists, each with its kind (optional: kind: subscribers or outreach; empty: every list). A subscribers list is a newsletter list: people who signed up. An outreach list holds prospects for Outbound, who never signed up; newsletter campaigns and sequences other than outreach never go to one.
+- list.get: Get an email list with its kind (requires: id)
 - list.update: Update an email list (requires: id, optional: name, description, double_optin, confirmation_subject, confirmation_body)
 - list.delete: Delete an email list (requires: id)
 - list.stats: Get list statistics (requires: id)
 - list.subscribers: List subscribers (requires: id, optional: page, page_size, status)
 - list.subscribe: Subscribe contact to list (requires: id, email)
 - list.unsubscribe: Unsubscribe contact from list (requires: id, email)
+- list.export: Export subscribers as CSV: email, name, status, dates and custom fields (requires: id, optional: status, page_size up to 5000 rows (default 1000), cursor from the previous call's next_cursor)
 
 SEQUENCE RESOURCE:
 - sequence.create: Create a sequence (requires: name, list_id)
@@ -163,11 +182,13 @@ QUEUE RESOURCE:
 
 Examples:
   email(resource: list, action: create, name: "Newsletter")
+  email(resource: list, action: list, kind: "subscribers")
   email(resource: list, action: subscribe, id: "1", email: "user@example.com")
+  email(resource: list, action: export, id: "1", status: "active")
   email(resource: sequence, action: create, name: "Welcome Series", list_id: "1")
   email(resource: enrollment, action: enroll, sequence_id: "uuid", contact_id: "uuid")
   email(resource: enrollment, action: list, contact_id: "uuid")
-  email(resource: entry_rule, action: create, sequence_id: "uuid", trigger_type: "list_subscribe", source_id: "1")
+  email(resource: entry_rule, action: create, sequence_id: "uuid", trigger_type: "list_join", source_id: "1")
   email(resource: queue, action: list, status: "pending")`,
 	}, emailHandler(toolCtx))
 }
@@ -217,6 +238,7 @@ type ListItem struct {
 	ID              string `json:"id"`
 	Name            string `json:"name"`
 	Slug            string `json:"slug"`
+	Kind            string `json:"kind"` // subscribers (a newsletter list) or outreach (prospects)
 	Description     string `json:"description,omitempty"`
 	DoubleOptin     bool   `json:"double_optin"`
 	SubscriberCount int64  `json:"subscriber_count"`
@@ -243,6 +265,7 @@ type ListGetOutput struct {
 	ID              string `json:"id"`
 	Name            string `json:"name"`
 	Slug            string `json:"slug"`
+	Kind            string `json:"kind"` // subscribers (a newsletter list) or outreach (prospects)
 	Description     string `json:"description,omitempty"`
 	DoubleOptin     bool   `json:"double_optin"`
 	SubscriberCount int64  `json:"subscriber_count"`
@@ -317,12 +340,55 @@ func handleList(ctx context.Context, toolCtx *mcpctx.ToolContext, input EmailInp
 		return handleListSubscribe(ctx, toolCtx, input)
 	case "unsubscribe":
 		return handleListUnsubscribe(ctx, toolCtx, input)
+	case "export":
+		return handleListExport(ctx, toolCtx, input)
 	}
 	return nil, nil, nil
 }
 
+// ListExportOutput defines output for list.export.
+type ListExportOutput struct {
+	ListID     string `json:"list_id"`
+	CSV        string `json:"csv"`
+	Rows       int    `json:"rows"`
+	NextCursor string `json:"next_cursor,omitempty"` // more rows follow: pass it as cursor
+}
+
+func handleListExport(ctx context.Context, toolCtx *mcpctx.ToolContext, input EmailInput) (*mcp.CallToolResult, any, error) {
+	if err := toolCtx.RequireBrand(ctx); err != nil {
+		return nil, nil, err
+	}
+	if strings.TrimSpace(input.ID) == "" {
+		return nil, nil, mcpctx.NewValidationError("id is required", "id")
+	}
+	listID, err := strconv.ParseInt(input.ID, 10, 64)
+	if err != nil {
+		return nil, nil, mcpctx.NewValidationError("id must be a valid ID", "id")
+	}
+	if err := sameBrand(ctx, toolCtx, access.List, input.ID, "list"); err != nil {
+		return nil, nil, err
+	}
+
+	limit := input.PageSize
+	if limit <= 0 {
+		limit = 1000
+	}
+	if limit > 5000 {
+		limit = 5000
+	}
+	var buf bytes.Buffer
+	res, err := listexport.Write(ctx, toolCtx.DB(), &buf, listID, listexport.Options{Status: input.Status, Limit: limit, After: input.Cursor})
+	if errors.Is(err, listexport.ErrBadCursor) {
+		return nil, nil, mcpctx.NewValidationError("cursor must be the next_cursor of a list.export call", "cursor")
+	}
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to export list: %w", err)
+	}
+	return nil, ListExportOutput{ListID: input.ID, CSV: buf.String(), Rows: res.Rows, NextCursor: res.Next}, nil
+}
+
 func handleListCreate(ctx context.Context, toolCtx *mcpctx.ToolContext, input EmailInput) (*mcp.CallToolResult, any, error) {
-	if err := toolCtx.RequireBrand(); err != nil {
+	if err := toolCtx.RequireBrand(ctx); err != nil {
 		return nil, nil, err
 	}
 
@@ -338,7 +404,7 @@ func handleListCreate(ctx context.Context, toolCtx *mcpctx.ToolContext, input Em
 
 	list, err := toolCtx.DB().CreateEmailList(ctx, db.CreateEmailListParams{
 		PublicID:    utils.GeneratePublicID(),
-		OrgID:       toolCtx.BrandID(),
+		OrgID:       toolCtx.BrandID(ctx),
 		Name:        input.Name,
 		Slug:        slug,
 		Description: sql.NullString{String: input.Description, Valid: input.Description != ""},
@@ -359,11 +425,14 @@ func handleListCreate(ctx context.Context, toolCtx *mcpctx.ToolContext, input Em
 }
 
 func handleListList(ctx context.Context, toolCtx *mcpctx.ToolContext, input EmailInput) (*mcp.CallToolResult, any, error) {
-	if err := toolCtx.RequireBrand(); err != nil {
+	if err := toolCtx.RequireBrand(ctx); err != nil {
 		return nil, nil, err
 	}
 
-	lists, err := toolCtx.DB().ListEmailLists(ctx, toolCtx.BrandID())
+	if input.Kind != "" && input.Kind != "subscribers" && input.Kind != "outreach" {
+		return nil, nil, mcpctx.NewValidationError("kind is subscribers or outreach", "kind")
+	}
+	lists, err := toolCtx.DB().ListEmailLists(ctx, db.ListEmailListsParams{OrgID: toolCtx.BrandID(ctx), Kind: input.Kind})
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to list lists: %w", err)
 	}
@@ -382,6 +451,7 @@ func handleListList(ctx context.Context, toolCtx *mcpctx.ToolContext, input Emai
 			ID:              fmt.Sprintf("%d", list.ID),
 			Name:            list.Name,
 			Slug:            list.Slug,
+			Kind:            list.Kind,
 			Description:     list.Description.String,
 			DoubleOptin:     int64ToBool(list.DoubleOptin),
 			SubscriberCount: count,
@@ -395,7 +465,7 @@ func handleListList(ctx context.Context, toolCtx *mcpctx.ToolContext, input Emai
 }
 
 func handleListGet(ctx context.Context, toolCtx *mcpctx.ToolContext, input EmailInput) (*mcp.CallToolResult, any, error) {
-	if err := toolCtx.RequireBrand(); err != nil {
+	if err := toolCtx.RequireBrand(ctx); err != nil {
 		return nil, nil, err
 	}
 
@@ -413,7 +483,7 @@ func handleListGet(ctx context.Context, toolCtx *mcpctx.ToolContext, input Email
 		return nil, nil, mcpctx.NewNotFoundError(fmt.Sprintf("list %s not found", input.ID))
 	}
 
-	if list.OrgID != toolCtx.BrandID() {
+	if list.OrgID != toolCtx.BrandID(ctx) {
 		return nil, nil, mcpctx.NewNotFoundError(fmt.Sprintf("list %s not found", input.ID))
 	}
 
@@ -429,6 +499,7 @@ func handleListGet(ctx context.Context, toolCtx *mcpctx.ToolContext, input Email
 		ID:              fmt.Sprintf("%d", list.ID),
 		Name:            list.Name,
 		Slug:            list.Slug,
+		Kind:            list.Kind,
 		Description:     list.Description.String,
 		DoubleOptin:     int64ToBool(list.DoubleOptin),
 		SubscriberCount: count,
@@ -436,7 +507,7 @@ func handleListGet(ctx context.Context, toolCtx *mcpctx.ToolContext, input Email
 }
 
 func handleListUpdate(ctx context.Context, toolCtx *mcpctx.ToolContext, input EmailInput) (*mcp.CallToolResult, any, error) {
-	if err := toolCtx.RequireBrand(); err != nil {
+	if err := toolCtx.RequireBrand(ctx); err != nil {
 		return nil, nil, err
 	}
 
@@ -454,7 +525,7 @@ func handleListUpdate(ctx context.Context, toolCtx *mcpctx.ToolContext, input Em
 		return nil, nil, mcpctx.NewNotFoundError(fmt.Sprintf("list %s not found", input.ID))
 	}
 
-	if list.OrgID != toolCtx.BrandID() {
+	if list.OrgID != toolCtx.BrandID(ctx) {
 		return nil, nil, mcpctx.NewNotFoundError(fmt.Sprintf("list %s not found", input.ID))
 	}
 
@@ -506,7 +577,7 @@ func handleListUpdate(ctx context.Context, toolCtx *mcpctx.ToolContext, input Em
 }
 
 func handleListDelete(ctx context.Context, toolCtx *mcpctx.ToolContext, input EmailInput) (*mcp.CallToolResult, any, error) {
-	if err := toolCtx.RequireBrand(); err != nil {
+	if err := toolCtx.RequireBrand(ctx); err != nil {
 		return nil, nil, err
 	}
 
@@ -524,7 +595,7 @@ func handleListDelete(ctx context.Context, toolCtx *mcpctx.ToolContext, input Em
 		return nil, nil, mcpctx.NewNotFoundError(fmt.Sprintf("list %s not found", input.ID))
 	}
 
-	if list.OrgID != toolCtx.BrandID() {
+	if list.OrgID != toolCtx.BrandID(ctx) {
 		return nil, nil, mcpctx.NewNotFoundError(fmt.Sprintf("list %s not found", input.ID))
 	}
 
@@ -540,7 +611,7 @@ func handleListDelete(ctx context.Context, toolCtx *mcpctx.ToolContext, input Em
 }
 
 func handleListStats(ctx context.Context, toolCtx *mcpctx.ToolContext, input EmailInput) (*mcp.CallToolResult, any, error) {
-	if err := toolCtx.RequireBrand(); err != nil {
+	if err := toolCtx.RequireBrand(ctx); err != nil {
 		return nil, nil, err
 	}
 
@@ -558,7 +629,7 @@ func handleListStats(ctx context.Context, toolCtx *mcpctx.ToolContext, input Ema
 		return nil, nil, mcpctx.NewNotFoundError(fmt.Sprintf("list %s not found", input.ID))
 	}
 
-	if list.OrgID != toolCtx.BrandID() {
+	if list.OrgID != toolCtx.BrandID(ctx) {
 		return nil, nil, mcpctx.NewNotFoundError(fmt.Sprintf("list %s not found", input.ID))
 	}
 
@@ -591,7 +662,7 @@ func handleListStats(ctx context.Context, toolCtx *mcpctx.ToolContext, input Ema
 }
 
 func handleListSubscribers(ctx context.Context, toolCtx *mcpctx.ToolContext, input EmailInput) (*mcp.CallToolResult, any, error) {
-	if err := toolCtx.RequireBrand(); err != nil {
+	if err := toolCtx.RequireBrand(ctx); err != nil {
 		return nil, nil, err
 	}
 
@@ -609,7 +680,7 @@ func handleListSubscribers(ctx context.Context, toolCtx *mcpctx.ToolContext, inp
 		return nil, nil, mcpctx.NewNotFoundError(fmt.Sprintf("list %s not found", input.ID))
 	}
 
-	if list.OrgID != toolCtx.BrandID() {
+	if list.OrgID != toolCtx.BrandID(ctx) {
 		return nil, nil, mcpctx.NewNotFoundError(fmt.Sprintf("list %s not found", input.ID))
 	}
 
@@ -772,7 +843,7 @@ func handleSequence(ctx context.Context, toolCtx *mcpctx.ToolContext, input Emai
 }
 
 func handleSequenceCreate(ctx context.Context, toolCtx *mcpctx.ToolContext, input EmailInput) (*mcp.CallToolResult, any, error) {
-	if err := toolCtx.RequireBrand(); err != nil {
+	if err := toolCtx.RequireBrand(ctx); err != nil {
 		return nil, nil, err
 	}
 
@@ -787,22 +858,31 @@ func handleSequenceCreate(ctx context.Context, toolCtx *mcpctx.ToolContext, inpu
 	if err != nil {
 		return nil, nil, mcpctx.NewValidationError("list_id must be a valid ID", "list_id")
 	}
+	if err := sameBrand(ctx, toolCtx, access.List, input.ListID, "list"); err != nil {
+		return nil, nil, err
+	}
 
 	slug := generateSlug(input.Name)
 	triggerEvent := input.TriggerEvent
 	if triggerEvent == "" {
-		triggerEvent = "on_subscribe"
+		triggerEvent = email.TriggerSignup
 	}
 	sequenceType := input.SequenceType
 	if sequenceType == "" {
 		sequenceType = "lifecycle"
+	}
+	// Only an outreach sequence mails an outreach list.
+	if sequenceType != "outreach" {
+		if err := email.CheckOptInLists(ctx, toolCtx.DB(), []int64{listID}); err != nil {
+			return nil, nil, err
+		}
 	}
 	active := true
 	if input.Active != nil {
 		active = *input.Active
 	}
 
-	brandID := toolCtx.BrandID()
+	brandID := toolCtx.BrandID(ctx)
 	sequenceID := uuid.New().String()
 	sequence, err := toolCtx.DB().CreateSequence(ctx, db.CreateSequenceParams{
 		ID:           sequenceID,
@@ -831,7 +911,7 @@ func handleSequenceCreate(ctx context.Context, toolCtx *mcpctx.ToolContext, inpu
 }
 
 func handleSequenceList(ctx context.Context, toolCtx *mcpctx.ToolContext, input EmailInput) (*mcp.CallToolResult, any, error) {
-	if err := toolCtx.RequireBrand(); err != nil {
+	if err := toolCtx.RequireBrand(ctx); err != nil {
 		return nil, nil, err
 	}
 
@@ -846,7 +926,7 @@ func handleSequenceList(ctx context.Context, toolCtx *mcpctx.ToolContext, input 
 
 	items := make([]SequenceItem, 0)
 
-	brandID := toolCtx.BrandID()
+	brandID := toolCtx.BrandID(ctx)
 	sequences, err := toolCtx.DB().ListSequencesByOrg(ctx, sql.NullString{String: brandID, Valid: true})
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to list sequences: %w", err)
@@ -883,7 +963,7 @@ func handleSequenceList(ctx context.Context, toolCtx *mcpctx.ToolContext, input 
 }
 
 func handleSequenceGet(ctx context.Context, toolCtx *mcpctx.ToolContext, input EmailInput) (*mcp.CallToolResult, any, error) {
-	if err := toolCtx.RequireBrand(); err != nil {
+	if err := toolCtx.RequireBrand(ctx); err != nil {
 		return nil, nil, err
 	}
 
@@ -896,7 +976,7 @@ func handleSequenceGet(ctx context.Context, toolCtx *mcpctx.ToolContext, input E
 		return nil, nil, mcpctx.NewNotFoundError(fmt.Sprintf("sequence %s not found", input.ID))
 	}
 
-	if seq.OrgID.String != toolCtx.BrandID() {
+	if seq.OrgID.String != toolCtx.BrandID(ctx) {
 		return nil, nil, mcpctx.NewNotFoundError(fmt.Sprintf("sequence %s not found", input.ID))
 	}
 
@@ -929,7 +1009,7 @@ func handleSequenceGet(ctx context.Context, toolCtx *mcpctx.ToolContext, input E
 }
 
 func handleSequenceUpdate(ctx context.Context, toolCtx *mcpctx.ToolContext, input EmailInput) (*mcp.CallToolResult, any, error) {
-	if err := toolCtx.RequireBrand(); err != nil {
+	if err := toolCtx.RequireBrand(ctx); err != nil {
 		return nil, nil, err
 	}
 
@@ -942,7 +1022,7 @@ func handleSequenceUpdate(ctx context.Context, toolCtx *mcpctx.ToolContext, inpu
 		return nil, nil, mcpctx.NewNotFoundError(fmt.Sprintf("sequence %s not found", input.ID))
 	}
 
-	if seq.OrgID.String != toolCtx.BrandID() {
+	if seq.OrgID.String != toolCtx.BrandID(ctx) {
 		return nil, nil, mcpctx.NewNotFoundError(fmt.Sprintf("sequence %s not found", input.ID))
 	}
 
@@ -958,6 +1038,12 @@ func handleSequenceUpdate(ctx context.Context, toolCtx *mcpctx.ToolContext, inpu
 	sequenceType := seq.SequenceType.String
 	if input.SequenceType != "" {
 		sequenceType = input.SequenceType
+		// Only an outreach sequence mails an outreach list.
+		if sequenceType != "outreach" && seq.ListID.Valid {
+			if err := email.CheckOptInLists(ctx, toolCtx.DB(), []int64{seq.ListID.Int64}); err != nil {
+				return nil, nil, err
+			}
+		}
 	}
 	active := int64ToBool(seq.IsActive)
 	if input.Active != nil {
@@ -989,7 +1075,7 @@ func handleSequenceUpdate(ctx context.Context, toolCtx *mcpctx.ToolContext, inpu
 }
 
 func handleSequenceDelete(ctx context.Context, toolCtx *mcpctx.ToolContext, input EmailInput) (*mcp.CallToolResult, any, error) {
-	if err := toolCtx.RequireBrand(); err != nil {
+	if err := toolCtx.RequireBrand(ctx); err != nil {
 		return nil, nil, err
 	}
 
@@ -1002,7 +1088,7 @@ func handleSequenceDelete(ctx context.Context, toolCtx *mcpctx.ToolContext, inpu
 		return nil, nil, mcpctx.NewNotFoundError(fmt.Sprintf("sequence %s not found", input.ID))
 	}
 
-	if seq.OrgID.String != toolCtx.BrandID() {
+	if seq.OrgID.String != toolCtx.BrandID(ctx) {
 		return nil, nil, mcpctx.NewNotFoundError(fmt.Sprintf("sequence %s not found", input.ID))
 	}
 
@@ -1029,7 +1115,7 @@ func handleSequenceDelete(ctx context.Context, toolCtx *mcpctx.ToolContext, inpu
 }
 
 func handleSequenceStats(ctx context.Context, toolCtx *mcpctx.ToolContext, input EmailInput) (*mcp.CallToolResult, any, error) {
-	if err := toolCtx.RequireBrand(); err != nil {
+	if err := toolCtx.RequireBrand(ctx); err != nil {
 		return nil, nil, err
 	}
 
@@ -1042,7 +1128,7 @@ func handleSequenceStats(ctx context.Context, toolCtx *mcpctx.ToolContext, input
 		return nil, nil, mcpctx.NewNotFoundError(fmt.Sprintf("sequence %s not found", input.ID))
 	}
 
-	if seq.OrgID.String != toolCtx.BrandID() {
+	if seq.OrgID.String != toolCtx.BrandID(ctx) {
 		return nil, nil, mcpctx.NewNotFoundError(fmt.Sprintf("sequence %s not found", input.ID))
 	}
 
@@ -1166,12 +1252,15 @@ func handleTemplate(ctx context.Context, toolCtx *mcpctx.ToolContext, input Emai
 }
 
 func handleTemplateCreate(ctx context.Context, toolCtx *mcpctx.ToolContext, input EmailInput) (*mcp.CallToolResult, any, error) {
-	if err := toolCtx.RequireBrand(); err != nil {
+	if err := toolCtx.RequireBrand(ctx); err != nil {
 		return nil, nil, err
 	}
 
 	if strings.TrimSpace(input.SequenceID) == "" {
 		return nil, nil, mcpctx.NewValidationError("sequence_id is required", "sequence_id")
+	}
+	if err := sameBrand(ctx, toolCtx, access.Sequence, input.SequenceID, "sequence"); err != nil {
+		return nil, nil, err
 	}
 
 	if strings.TrimSpace(input.Subject) == "" {
@@ -1225,7 +1314,7 @@ func handleTemplateCreate(ctx context.Context, toolCtx *mcpctx.ToolContext, inpu
 }
 
 func handleTemplateList(ctx context.Context, toolCtx *mcpctx.ToolContext, input EmailInput) (*mcp.CallToolResult, any, error) {
-	if err := toolCtx.RequireBrand(); err != nil {
+	if err := toolCtx.RequireBrand(ctx); err != nil {
 		return nil, nil, err
 	}
 
@@ -1238,7 +1327,7 @@ func handleTemplateList(ctx context.Context, toolCtx *mcpctx.ToolContext, input 
 		return nil, nil, mcpctx.NewNotFoundError(fmt.Sprintf("sequence %s not found", input.SequenceID))
 	}
 
-	if seq.OrgID.String != toolCtx.BrandID() {
+	if seq.OrgID.String != toolCtx.BrandID(ctx) {
 		return nil, nil, mcpctx.NewNotFoundError(fmt.Sprintf("sequence %s not found", input.SequenceID))
 	}
 
@@ -1266,7 +1355,7 @@ func handleTemplateList(ctx context.Context, toolCtx *mcpctx.ToolContext, input 
 }
 
 func handleTemplateGet(ctx context.Context, toolCtx *mcpctx.ToolContext, input EmailInput) (*mcp.CallToolResult, any, error) {
-	if err := toolCtx.RequireBrand(); err != nil {
+	if err := toolCtx.RequireBrand(ctx); err != nil {
 		return nil, nil, err
 	}
 
@@ -1284,7 +1373,7 @@ func handleTemplateGet(ctx context.Context, toolCtx *mcpctx.ToolContext, input E
 	}
 
 	seq, err := toolCtx.DB().GetSequenceByID(ctx, template.SequenceID.String)
-	if err != nil || seq.OrgID.String != toolCtx.BrandID() {
+	if err != nil || seq.OrgID.String != toolCtx.BrandID(ctx) {
 		return nil, nil, mcpctx.NewNotFoundError(fmt.Sprintf("template %s not found", input.ID))
 	}
 
@@ -1301,7 +1390,7 @@ func handleTemplateGet(ctx context.Context, toolCtx *mcpctx.ToolContext, input E
 }
 
 func handleTemplateUpdate(ctx context.Context, toolCtx *mcpctx.ToolContext, input EmailInput) (*mcp.CallToolResult, any, error) {
-	if err := toolCtx.RequireBrand(); err != nil {
+	if err := toolCtx.RequireBrand(ctx); err != nil {
 		return nil, nil, err
 	}
 
@@ -1319,7 +1408,7 @@ func handleTemplateUpdate(ctx context.Context, toolCtx *mcpctx.ToolContext, inpu
 	}
 
 	seq, err := toolCtx.DB().GetSequenceByID(ctx, template.SequenceID.String)
-	if err != nil || seq.OrgID.String != toolCtx.BrandID() {
+	if err != nil || seq.OrgID.String != toolCtx.BrandID(ctx) {
 		return nil, nil, mcpctx.NewNotFoundError(fmt.Sprintf("template %s not found", input.ID))
 	}
 
@@ -1376,7 +1465,7 @@ func handleTemplateUpdate(ctx context.Context, toolCtx *mcpctx.ToolContext, inpu
 }
 
 func handleTemplateDelete(ctx context.Context, toolCtx *mcpctx.ToolContext, input EmailInput) (*mcp.CallToolResult, any, error) {
-	if err := toolCtx.RequireBrand(); err != nil {
+	if err := toolCtx.RequireBrand(ctx); err != nil {
 		return nil, nil, err
 	}
 
@@ -1394,7 +1483,7 @@ func handleTemplateDelete(ctx context.Context, toolCtx *mcpctx.ToolContext, inpu
 	}
 
 	seq, err := toolCtx.DB().GetSequenceByID(ctx, template.SequenceID.String)
-	if err != nil || seq.OrgID.String != toolCtx.BrandID() {
+	if err != nil || seq.OrgID.String != toolCtx.BrandID(ctx) {
 		return nil, nil, mcpctx.NewNotFoundError(fmt.Sprintf("template %s not found", input.ID))
 	}
 
@@ -1431,7 +1520,7 @@ type ListUnsubscribeOutput struct {
 }
 
 func handleListSubscribe(ctx context.Context, toolCtx *mcpctx.ToolContext, input EmailInput) (*mcp.CallToolResult, any, error) {
-	if err := toolCtx.RequireBrand(); err != nil {
+	if err := toolCtx.RequireBrand(ctx); err != nil {
 		return nil, nil, err
 	}
 
@@ -1453,12 +1542,21 @@ func handleListSubscribe(ctx context.Context, toolCtx *mcpctx.ToolContext, input
 	if err != nil {
 		return nil, nil, mcpctx.NewNotFoundError(fmt.Sprintf("list %s not found", input.ID))
 	}
-	if list.OrgID != toolCtx.BrandID() {
+	if list.OrgID != toolCtx.BrandID(ctx) {
 		return nil, nil, mcpctx.NewNotFoundError(fmt.Sprintf("list %s not found", input.ID))
 	}
 
+	// An address at a domain the brand blocked doesn't subscribe, a contact
+	// already stored included
+	brandID := toolCtx.BrandID(ctx)
+	if err := toolCtx.DB().RefuseBlockedDomain(ctx, brandID, input.Email); err != nil {
+		if errors.Is(err, db.ErrBlockedDomain) {
+			return nil, nil, mcpctx.NewValidationError(db.ErrBlockedDomain.Error(), "email")
+		}
+		return nil, nil, fmt.Errorf("failed to check blocked domains: %w", err)
+	}
+
 	// Find or create contact
-	brandID := toolCtx.BrandID()
 	contact, err := toolCtx.DB().GetContactByOrgAndEmail(ctx, db.GetContactByOrgAndEmailParams{
 		OrgID: sql.NullString{String: brandID, Valid: true},
 		Email: input.Email,
@@ -1507,7 +1605,7 @@ func handleListSubscribe(ctx context.Context, toolCtx *mcpctx.ToolContext, input
 }
 
 func handleListUnsubscribe(ctx context.Context, toolCtx *mcpctx.ToolContext, input EmailInput) (*mcp.CallToolResult, any, error) {
-	if err := toolCtx.RequireBrand(); err != nil {
+	if err := toolCtx.RequireBrand(ctx); err != nil {
 		return nil, nil, err
 	}
 
@@ -1529,12 +1627,12 @@ func handleListUnsubscribe(ctx context.Context, toolCtx *mcpctx.ToolContext, inp
 	if err != nil {
 		return nil, nil, mcpctx.NewNotFoundError(fmt.Sprintf("list %s not found", input.ID))
 	}
-	if list.OrgID != toolCtx.BrandID() {
+	if list.OrgID != toolCtx.BrandID(ctx) {
 		return nil, nil, mcpctx.NewNotFoundError(fmt.Sprintf("list %s not found", input.ID))
 	}
 
 	// Find contact
-	brandID := toolCtx.BrandID()
+	brandID := toolCtx.BrandID(ctx)
 	contact, err := toolCtx.DB().GetContactByOrgAndEmail(ctx, db.GetContactByOrgAndEmailParams{
 		OrgID: sql.NullString{String: brandID, Valid: true},
 		Email: input.Email,
@@ -1610,7 +1708,7 @@ func handleEnrollment(ctx context.Context, toolCtx *mcpctx.ToolContext, input Em
 }
 
 func handleEnrollmentEnroll(ctx context.Context, toolCtx *mcpctx.ToolContext, input EmailInput) (*mcp.CallToolResult, any, error) {
-	if err := toolCtx.RequireBrand(); err != nil {
+	if err := toolCtx.RequireBrand(ctx); err != nil {
 		return nil, nil, err
 	}
 
@@ -1627,14 +1725,14 @@ func handleEnrollmentEnroll(ctx context.Context, toolCtx *mcpctx.ToolContext, in
 	if err != nil {
 		return nil, nil, mcpctx.NewNotFoundError(fmt.Sprintf("sequence %s not found", input.SequenceID))
 	}
-	if seq.OrgID.String != toolCtx.BrandID() {
+	if seq.OrgID.String != toolCtx.BrandID(ctx) {
 		return nil, nil, mcpctx.NewNotFoundError(fmt.Sprintf("sequence %s not found", input.SequenceID))
 	}
 
 	// Verify contact exists and belongs to brand
 	contact, err := toolCtx.DB().GetContactByOrgID(ctx, db.GetContactByOrgIDParams{
 		ID:    input.ContactID,
-		OrgID: sql.NullString{String: toolCtx.BrandID(), Valid: true},
+		OrgID: sql.NullString{String: toolCtx.BrandID(ctx), Valid: true},
 	})
 	if err != nil {
 		return nil, nil, mcpctx.NewNotFoundError(fmt.Sprintf("contact %s not found", input.ContactID))
@@ -1662,7 +1760,7 @@ func handleEnrollmentEnroll(ctx context.Context, toolCtx *mcpctx.ToolContext, in
 }
 
 func handleEnrollmentUnenroll(ctx context.Context, toolCtx *mcpctx.ToolContext, input EmailInput) (*mcp.CallToolResult, any, error) {
-	if err := toolCtx.RequireBrand(); err != nil {
+	if err := toolCtx.RequireBrand(ctx); err != nil {
 		return nil, nil, err
 	}
 
@@ -1679,7 +1777,7 @@ func handleEnrollmentUnenroll(ctx context.Context, toolCtx *mcpctx.ToolContext, 
 	if err != nil {
 		return nil, nil, mcpctx.NewNotFoundError(fmt.Sprintf("sequence %s not found", input.SequenceID))
 	}
-	if seq.OrgID.String != toolCtx.BrandID() {
+	if seq.OrgID.String != toolCtx.BrandID(ctx) {
 		return nil, nil, mcpctx.NewNotFoundError(fmt.Sprintf("sequence %s not found", input.SequenceID))
 	}
 
@@ -1708,7 +1806,7 @@ func handleEnrollmentUnenroll(ctx context.Context, toolCtx *mcpctx.ToolContext, 
 }
 
 func handleEnrollmentPause(ctx context.Context, toolCtx *mcpctx.ToolContext, input EmailInput) (*mcp.CallToolResult, any, error) {
-	if err := toolCtx.RequireBrand(); err != nil {
+	if err := toolCtx.RequireBrand(ctx); err != nil {
 		return nil, nil, err
 	}
 
@@ -1725,7 +1823,7 @@ func handleEnrollmentPause(ctx context.Context, toolCtx *mcpctx.ToolContext, inp
 	if err != nil {
 		return nil, nil, mcpctx.NewNotFoundError(fmt.Sprintf("sequence %s not found", input.SequenceID))
 	}
-	if seq.OrgID.String != toolCtx.BrandID() {
+	if seq.OrgID.String != toolCtx.BrandID(ctx) {
 		return nil, nil, mcpctx.NewNotFoundError(fmt.Sprintf("sequence %s not found", input.SequenceID))
 	}
 
@@ -1747,7 +1845,7 @@ func handleEnrollmentPause(ctx context.Context, toolCtx *mcpctx.ToolContext, inp
 }
 
 func handleEnrollmentResume(ctx context.Context, toolCtx *mcpctx.ToolContext, input EmailInput) (*mcp.CallToolResult, any, error) {
-	if err := toolCtx.RequireBrand(); err != nil {
+	if err := toolCtx.RequireBrand(ctx); err != nil {
 		return nil, nil, err
 	}
 
@@ -1764,7 +1862,7 @@ func handleEnrollmentResume(ctx context.Context, toolCtx *mcpctx.ToolContext, in
 	if err != nil {
 		return nil, nil, mcpctx.NewNotFoundError(fmt.Sprintf("sequence %s not found", input.SequenceID))
 	}
-	if seq.OrgID.String != toolCtx.BrandID() {
+	if seq.OrgID.String != toolCtx.BrandID(ctx) {
 		return nil, nil, mcpctx.NewNotFoundError(fmt.Sprintf("sequence %s not found", input.SequenceID))
 	}
 
@@ -1786,7 +1884,7 @@ func handleEnrollmentResume(ctx context.Context, toolCtx *mcpctx.ToolContext, in
 }
 
 func handleEnrollmentList(ctx context.Context, toolCtx *mcpctx.ToolContext, input EmailInput) (*mcp.CallToolResult, any, error) {
-	if err := toolCtx.RequireBrand(); err != nil {
+	if err := toolCtx.RequireBrand(ctx); err != nil {
 		return nil, nil, err
 	}
 
@@ -1797,7 +1895,7 @@ func handleEnrollmentList(ctx context.Context, toolCtx *mcpctx.ToolContext, inpu
 	// Verify contact exists and belongs to brand
 	_, err := toolCtx.DB().GetContactByOrgID(ctx, db.GetContactByOrgIDParams{
 		ID:    input.ContactID,
-		OrgID: sql.NullString{String: toolCtx.BrandID(), Valid: true},
+		OrgID: sql.NullString{String: toolCtx.BrandID(ctx), Valid: true},
 	})
 	if err != nil {
 		return nil, nil, mcpctx.NewNotFoundError(fmt.Sprintf("contact %s not found", input.ContactID))
@@ -1805,7 +1903,7 @@ func handleEnrollmentList(ctx context.Context, toolCtx *mcpctx.ToolContext, inpu
 
 	states, err := toolCtx.DB().ListContactSequenceStatesWithDetails(ctx, db.ListContactSequenceStatesWithDetailsParams{
 		ContactID: sql.NullString{String: input.ContactID, Valid: true},
-		OrgID:     sql.NullString{String: toolCtx.BrandID(), Valid: true},
+		OrgID:     sql.NullString{String: toolCtx.BrandID(ctx), Valid: true},
 	})
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to list enrollments: %w", err)
@@ -1901,7 +1999,7 @@ func handleEntryRule(ctx context.Context, toolCtx *mcpctx.ToolContext, input Ema
 }
 
 func handleEntryRuleCreate(ctx context.Context, toolCtx *mcpctx.ToolContext, input EmailInput) (*mcp.CallToolResult, any, error) {
-	if err := toolCtx.RequireBrand(); err != nil {
+	if err := toolCtx.RequireBrand(ctx); err != nil {
 		return nil, nil, err
 	}
 
@@ -1909,12 +2007,12 @@ func handleEntryRuleCreate(ctx context.Context, toolCtx *mcpctx.ToolContext, inp
 		return nil, nil, mcpctx.NewValidationError("sequence_id is required", "sequence_id")
 	}
 
-	if strings.TrimSpace(input.TriggerType) == "" {
-		return nil, nil, mcpctx.NewValidationError("trigger_type is required (list_subscribe, sequence_complete, tag_added)", "trigger_type")
-	}
-
-	if strings.TrimSpace(input.SourceID) == "" {
-		return nil, nil, mcpctx.NewValidationError("source_id is required", "source_id")
+	if err := email.CheckEntryRule(input.TriggerType, input.SourceID); err != nil {
+		field := "trigger_type"
+		if slices.Contains(email.EntryRuleTriggers, input.TriggerType) {
+			field = "source_id"
+		}
+		return nil, nil, mcpctx.NewValidationError(err.Error(), field)
 	}
 
 	// Verify sequence belongs to brand
@@ -1922,8 +2020,15 @@ func handleEntryRuleCreate(ctx context.Context, toolCtx *mcpctx.ToolContext, inp
 	if err != nil {
 		return nil, nil, mcpctx.NewNotFoundError(fmt.Sprintf("sequence %s not found", input.SequenceID))
 	}
-	if seq.OrgID.String != toolCtx.BrandID() {
+	if seq.OrgID.String != toolCtx.BrandID(ctx) {
 		return nil, nil, mcpctx.NewNotFoundError(fmt.Sprintf("sequence %s not found", input.SequenceID))
+	}
+	// Only an outreach sequence starts from an outreach list.
+	if input.TriggerType == email.TriggerListJoin && seq.SequenceType.String != "outreach" {
+		listID, _ := strconv.ParseInt(input.SourceID, 10, 64)
+		if err := email.CheckOptInLists(ctx, toolCtx.DB(), []int64{listID}); err != nil {
+			return nil, nil, err
+		}
 	}
 
 	priority := input.Priority
@@ -1961,7 +2066,7 @@ func handleEntryRuleCreate(ctx context.Context, toolCtx *mcpctx.ToolContext, inp
 }
 
 func handleEntryRuleList(ctx context.Context, toolCtx *mcpctx.ToolContext, input EmailInput) (*mcp.CallToolResult, any, error) {
-	if err := toolCtx.RequireBrand(); err != nil {
+	if err := toolCtx.RequireBrand(ctx); err != nil {
 		return nil, nil, err
 	}
 
@@ -1974,7 +2079,7 @@ func handleEntryRuleList(ctx context.Context, toolCtx *mcpctx.ToolContext, input
 	if err != nil {
 		return nil, nil, mcpctx.NewNotFoundError(fmt.Sprintf("sequence %s not found", input.SequenceID))
 	}
-	if seq.OrgID.String != toolCtx.BrandID() {
+	if seq.OrgID.String != toolCtx.BrandID(ctx) {
 		return nil, nil, mcpctx.NewNotFoundError(fmt.Sprintf("sequence %s not found", input.SequenceID))
 	}
 
@@ -2012,7 +2117,7 @@ func handleEntryRuleList(ctx context.Context, toolCtx *mcpctx.ToolContext, input
 }
 
 func handleEntryRuleUpdate(ctx context.Context, toolCtx *mcpctx.ToolContext, input EmailInput) (*mcp.CallToolResult, any, error) {
-	if err := toolCtx.RequireBrand(); err != nil {
+	if err := toolCtx.RequireBrand(ctx); err != nil {
 		return nil, nil, err
 	}
 
@@ -2028,7 +2133,7 @@ func handleEntryRuleUpdate(ctx context.Context, toolCtx *mcpctx.ToolContext, inp
 
 	// Verify sequence belongs to brand
 	seq, err := toolCtx.DB().GetSequenceByID(ctx, rule.SequenceID)
-	if err != nil || seq.OrgID.String != toolCtx.BrandID() {
+	if err != nil || seq.OrgID.String != toolCtx.BrandID(ctx) {
 		return nil, nil, mcpctx.NewNotFoundError(fmt.Sprintf("entry rule %s not found", input.ID))
 	}
 
@@ -2060,7 +2165,7 @@ func handleEntryRuleUpdate(ctx context.Context, toolCtx *mcpctx.ToolContext, inp
 }
 
 func handleEntryRuleDelete(ctx context.Context, toolCtx *mcpctx.ToolContext, input EmailInput) (*mcp.CallToolResult, any, error) {
-	if err := toolCtx.RequireBrand(); err != nil {
+	if err := toolCtx.RequireBrand(ctx); err != nil {
 		return nil, nil, err
 	}
 
@@ -2076,7 +2181,7 @@ func handleEntryRuleDelete(ctx context.Context, toolCtx *mcpctx.ToolContext, inp
 
 	// Verify sequence belongs to brand
 	seq, err := toolCtx.DB().GetSequenceByID(ctx, rule.SequenceID)
-	if err != nil || seq.OrgID.String != toolCtx.BrandID() {
+	if err != nil || seq.OrgID.String != toolCtx.BrandID(ctx) {
 		return nil, nil, mcpctx.NewNotFoundError(fmt.Sprintf("entry rule %s not found", input.ID))
 	}
 
@@ -2133,7 +2238,7 @@ func handleQueue(ctx context.Context, toolCtx *mcpctx.ToolContext, input EmailIn
 }
 
 func handleQueueList(ctx context.Context, toolCtx *mcpctx.ToolContext, input EmailInput) (*mcp.CallToolResult, any, error) {
-	if err := toolCtx.RequireBrand(); err != nil {
+	if err := toolCtx.RequireBrand(ctx); err != nil {
 		return nil, nil, err
 	}
 
@@ -2148,7 +2253,7 @@ func handleQueueList(ctx context.Context, toolCtx *mcpctx.ToolContext, input Ema
 	}
 
 	emails, err := toolCtx.DB().ListEmailQueueByOrg(ctx, db.ListEmailQueueByOrgParams{
-		OrgID:           sql.NullString{String: toolCtx.BrandID(), Valid: true},
+		OrgID:           sql.NullString{String: toolCtx.BrandID(ctx), Valid: true},
 		FilterStatus:    filterStatus,
 		FilterContactID: filterContactID,
 	})
@@ -2179,12 +2284,16 @@ func handleQueueList(ctx context.Context, toolCtx *mcpctx.ToolContext, input Ema
 }
 
 func handleQueueCancel(ctx context.Context, toolCtx *mcpctx.ToolContext, input EmailInput) (*mcp.CallToolResult, any, error) {
-	if err := toolCtx.RequireBrand(); err != nil {
+	if err := toolCtx.RequireBrand(ctx); err != nil {
 		return nil, nil, err
 	}
 
 	if strings.TrimSpace(input.ID) == "" {
 		return nil, nil, mcpctx.NewValidationError("id is required", "id")
+	}
+
+	if err := sameBrand(ctx, toolCtx, access.QueuedEmail, input.ID, "queued email"); err != nil {
+		return nil, nil, err
 	}
 
 	err := toolCtx.DB().CancelEmail(ctx, input.ID)

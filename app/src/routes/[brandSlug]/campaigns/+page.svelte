@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { formatDate } from '$lib/dates';
 	import { page } from '$app/stores';
 	import { goto } from '$app/navigation';
 	import {
@@ -17,7 +18,7 @@
 		Tabs,
 		AlertDialog
 	} from '$lib/components/ui';
-	import { Plus, Send, MoreVertical, Trash2, Edit, Copy, Play, Pause, BarChart3 } from 'lucide-svelte';
+	import { Plus, Send, MoreVertical, Trash2, Edit, Copy, Play, Pause, BarChart3 } from '@lucide/svelte';
 
 	let loading = $state(true);
 	let campaigns = $state<CampaignInfo[]>([]);
@@ -121,16 +122,6 @@
 		}
 	}
 
-	function formatDate(dateString?: string): string {
-		if (!dateString) return '';
-		const date = new Date(dateString);
-		return date.toLocaleDateString('en-US', {
-			month: 'short',
-			day: 'numeric',
-			hour: 'numeric',
-			minute: '2-digit'
-		});
-	}
 
 	function formatNumber(num: number): string {
 		if (num >= 1000000) return (num / 1000000).toFixed(1) + 'M';
@@ -203,7 +194,7 @@
 		</div>
 
 		<!-- Campaigns Table -->
-		<div class="data-table">
+		<div class="data-table data-table-stack">
 			<table class="w-full">
 				<thead>
 					<tr>
@@ -237,19 +228,19 @@
 									</Badge>
 									{#if campaign.scheduled_at && campaign.status === 'scheduled'}
 										<span class="text-xs text-text-muted">
-											{formatDate(campaign.scheduled_at)}
+											{formatDate(campaign.scheduled_at, 'short')}
 										</span>
 									{:else if campaign.completed_at && campaign.status === 'sent'}
 										<span class="text-xs text-text-muted">
-											{formatDate(campaign.completed_at)}
+											{formatDate(campaign.completed_at, 'short')}
 										</span>
 									{/if}
 								</div>
 							</td>
-							<td class="text-right">
+							<td class="text-right" data-label="Recipients">
 								<span class="font-medium text-text">{formatNumber(campaign.recipients_count)}</span>
 							</td>
-							<td class="text-right">
+							<td class="text-right" data-label="Opened">
 								{#if campaign.sent_count > 0}
 									<div class="flex flex-col items-end">
 										<span class="font-medium text-text">{formatNumber(campaign.opened_count)}</span>
@@ -261,7 +252,7 @@
 									<span class="text-text-muted">-</span>
 								{/if}
 							</td>
-							<td class="text-right">
+							<td class="text-right" data-label="Clicked">
 								{#if campaign.sent_count > 0}
 									<div class="flex flex-col items-end">
 										<span class="font-medium text-text">{formatNumber(campaign.clicked_count)}</span>
@@ -273,7 +264,7 @@
 									<span class="text-text-muted">-</span>
 								{/if}
 							</td>
-							<td class="text-right">
+							<td class="text-right data-table-actions">
 								<DropdownMenu
 									trigger={{
 										icon: MoreVertical,
@@ -288,7 +279,7 @@
 										{
 											label: 'View stats',
 											icon: BarChart3,
-											onclick: () => goto(`${basePath}/campaigns/${campaign.id}/stats`)
+											onclick: () => goto(`${basePath}/campaigns/${campaign.id}`)
 										},
 										{
 											label: 'Duplicate',

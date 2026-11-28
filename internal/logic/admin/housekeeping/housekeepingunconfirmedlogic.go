@@ -5,8 +5,9 @@ import (
 	"database/sql"
 	"fmt"
 
+	"github.com/outlet-sh/outlet/internal/access"
 	"github.com/outlet-sh/outlet/internal/db"
-	"github.com/outlet-sh/outlet/internal/middleware"
+	"github.com/outlet-sh/outlet/internal/errorx"
 	"github.com/outlet-sh/outlet/internal/svc"
 	"github.com/outlet-sh/outlet/internal/types"
 
@@ -28,14 +29,15 @@ func NewHousekeepingUnconfirmedLogic(ctx context.Context, svcCtx *svc.ServiceCon
 }
 
 func (l *HousekeepingUnconfirmedLogic) HousekeepingUnconfirmed(req *types.HousekeepingUnconfirmedRequest) (resp *types.HousekeepingResponse, err error) {
-	orgID, ok := l.ctx.Value(middleware.OrgIDKey).(string)
-	if !ok {
-		return nil, fmt.Errorf("organization ID not found")
+	orgID, err := access.RequireBrand(l.ctx, l.svcCtx.DB, access.Admin)
+	if err != nil {
+		return nil, err
 	}
 
+	// The API defaults a missing value to 30; 0 means every unconfirmed contact
 	days := req.OlderThanDays
-	if days <= 0 {
-		days = 30
+	if days < 0 {
+		return nil, errorx.NewBadRequestError("Days can't be negative.")
 	}
 
 	l.Infof("HousekeepingUnconfirmed called for org %s: OlderThanDays=%d, DryRun=%v",

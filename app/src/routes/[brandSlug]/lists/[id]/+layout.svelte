@@ -1,8 +1,9 @@
 <script lang="ts">
+	import { formatDate } from '$lib/dates';
 	import { page } from '$app/stores';
 	import { getList, type ListInfo } from '$lib/api';
 	import { LoadingSpinner, Alert, Button, Badge, Drawer } from '$lib/components/ui';
-	import { ArrowLeft, Users, Workflow, ListPlus, Code, Settings, Menu } from 'lucide-svelte';
+	import { ArrowLeft, Users, Workflow, ListPlus, Code, Settings, Menu } from '@lucide/svelte';
 	import { setListContext, type ListContext } from './listContext';
 
 	let { children } = $props();
@@ -42,8 +43,10 @@
 		loadList();
 	});
 
+	// The spinner shows only while a list is first loading: a reload after a
+	// change keeps the page (and its notices) on screen.
 	async function loadList() {
-		loading = true;
+		loading = list?.id !== listId;
 		error = '';
 		try {
 			list = await getList({}, listId);
@@ -137,7 +140,7 @@
 
 					<!-- Quick Stats -->
 					<div class="mt-6 pt-6 border-t border-border">
-						<h3 class="text-xs font-semibold text-text-muted uppercase tracking-wider mb-3">Quick Stats</h3>
+						<h3 class="text-sm font-medium text-text-muted mb-3">Quick Stats</h3>
 						<div class="space-y-2 text-sm">
 							<div class="flex justify-between">
 								<span class="text-text-muted">Active</span>
@@ -145,14 +148,14 @@
 							</div>
 							<div class="flex justify-between">
 								<span class="text-text-muted">Created</span>
-								<span class="font-medium text-text">{list.created_at ? new Date(list.created_at).toLocaleDateString() : '-'}</span>
+								<span class="font-medium text-text">{formatDate(list.created_at) || '-'}</span>
 							</div>
 						</div>
 					</div>
 
 					<!-- Tags Section (placeholder for future) -->
 					<div class="mt-6 pt-6 border-t border-border">
-						<h3 class="text-xs font-semibold text-text-muted uppercase tracking-wider mb-3">Tags</h3>
+						<h3 class="text-sm font-medium text-text-muted mb-3">Tags</h3>
 						<p class="text-xs text-text-muted italic">No tags yet</p>
 						<!-- Future: Add tag management here -->
 					</div>
@@ -179,7 +182,7 @@
 
 			<!-- Quick Stats -->
 			<div class="mt-6 pt-6 border-t border-border">
-				<h3 class="text-xs font-semibold text-text-muted uppercase tracking-wider mb-3">Quick Stats</h3>
+				<h3 class="text-sm font-medium text-text-muted mb-3">Quick Stats</h3>
 				<div class="space-y-2 text-sm">
 					<div class="flex justify-between">
 						<span class="text-text-muted">Active</span>
@@ -187,14 +190,14 @@
 					</div>
 					<div class="flex justify-between">
 						<span class="text-text-muted">Created</span>
-						<span class="font-medium text-text">{list.created_at ? new Date(list.created_at).toLocaleDateString() : '-'}</span>
+						<span class="font-medium text-text">{formatDate(list.created_at) || '-'}</span>
 					</div>
 				</div>
 			</div>
 
 			<!-- Tags Section -->
 			<div class="mt-6 pt-6 border-t border-border">
-				<h3 class="text-xs font-semibold text-text-muted uppercase tracking-wider mb-3">Tags</h3>
+				<h3 class="text-sm font-medium text-text-muted mb-3">Tags</h3>
 				<p class="text-xs text-text-muted italic">No tags yet</p>
 			</div>
 		</Drawer>

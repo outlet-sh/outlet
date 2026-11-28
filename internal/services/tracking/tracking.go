@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"github.com/google/uuid"
 	"time"
 
 	"github.com/outlet-sh/outlet/internal/db"
@@ -17,63 +18,115 @@ var (
 
 // Service handles email tracking operations
 type Service struct {
-	db  *db.Queries
+	db  db.Querier
 	bus *events.Subject // optional; opens and clicks are published here
 }
 
-// New creates a new tracking service. bus may be nil.
-func New(db *db.Queries, bus *events.Subject) *Service {
+// New creates a new tracking service. Pass the *db.Store so unsubscribes are
+// published too. bus may be nil.
+func New(db db.Querier, bus *events.Subject) *Service {
 	return &Service{db: db, bus: bus}
 }
 
-// publish emits an open or click for the email on the event bus.
-func (s *Service) publish(topic, status string, e db.GetEmailByTrackingTokenRow) {
-	if s.bus == nil {
-		return
-	}
-	_ = events.Emit(s.bus, topic, events.EmailEvent{
-		EmailID:   e.ID,
-		ContactID: e.ContactID.String,
-		Email:     e.Email,
-		Status:    status,
-		Timestamp: time.Now(),
-	})
-}
-
-// RecordOpen records an email open event by tracking token
+// RecordOpen records an email open by tracking token: a sequence email, a
+// transactional send, or a campaign send.
 func (s *Service) RecordOpen(ctx context.Context, token string) error {
 	if token == "" {
 		return ErrInvalidToken
 	}
+	tok := sql.NullString{String: token, Valid: true}
 
-	emailRecord, err := s.db.GetEmailByTrackingToken(ctx, sql.NullString{String: token, Valid: true})
+	if emailRecord, err := s.db.GetEmailByTrackingToken(ctx, tok); err == nil {
+		if emailRecord.Kind == "outreach" {
+			now := time.Now().UTC()
+			_, err := s.db.RecordOutreachOpen(ctx, db.RecordOutreachOpenParams{
+				At: sql.NullString{String: now.Format(time.DateTime), Valid: true}, Token: tok,
+				CountedAfter: sql.NullString{String: now.Add(-scannerWindow).Format(time.DateTime), Valid: true},
+			})
+			return err
+		}
+		if err := s.db.RecordEmailOpen(ctx, emailRecord.ID); err != nil {
+			return err
+		}
+		db.PublishEmail(ctx, s.db, s.bus, events.TopicEmailOpened, db.FromQueue, emailRecord.ID, "")
+		return nil
+	}
+
+	if ts, err := s.db.GetTransactionalSendByTracking(ctx, tok); err == nil {
+		if err := s.db.RecordTransactionalOpen(ctx, ts.ID); err != nil {
+			return err
+		}
+		db.PublishEmail(ctx, s.db, s.bus, events.TopicEmailOpened, db.FromTransactional, ts.ID, "")
+		return nil
+	}
+
+	send, err := s.db.GetCampaignSendByTrackingToken(ctx, tok)
 	if err != nil {
 		return ErrNotFound
 	}
-
-	if err := s.db.RecordEmailOpen(ctx, emailRecord.ID); err != nil {
+	if err := s.db.RecordCampaignOpen(ctx, send.ID); err != nil {
 		return err
 	}
-	s.publish(events.TopicEmailOpened, "opened", emailRecord)
-	return nil
+	db.PublishEmail(ctx, s.db, s.bus, events.TopicEmailOpened, db.FromCampaign, send.ID, "")
+	return s.db.RefreshCampaignEngagement(ctx, send.CampaignID)
 }
 
-// RecordClick records an email click event by tracking token
-func (s *Service) RecordClick(ctx context.Context, token string) error {
+// scannerWindow: mail scanners open links and images within seconds of
+// delivery. On outreach (cold) email, where a click or an open is a signal
+// worth trusting, one this soon after sending isn't counted.
+const scannerWindow = time.Minute
+
+// RecordClick records a click by tracking token: a sequence or outreach
+// email, a transactional send, or a campaign send, where the link is also
+// recorded for per-link stats.
+func (s *Service) RecordClick(ctx context.Context, token, linkURL string) error {
 	if token == "" {
 		return ErrInvalidToken
 	}
+	tok := sql.NullString{String: token, Valid: true}
 
-	emailRecord, err := s.db.GetEmailByTrackingToken(ctx, sql.NullString{String: token, Valid: true})
+	if emailRecord, err := s.db.GetEmailByTrackingToken(ctx, tok); err == nil {
+		if emailRecord.Kind == "outreach" {
+			now := time.Now().UTC()
+			_, err := s.db.RecordOutreachClick(ctx, db.RecordOutreachClickParams{
+				At: sql.NullString{String: now.Format(time.DateTime), Valid: true}, Token: tok,
+				CountedAfter: sql.NullString{String: now.Add(-scannerWindow).Format(time.DateTime), Valid: true},
+			})
+			return err
+		}
+		if err := s.db.RecordEmailClick(ctx, emailRecord.ID); err != nil {
+			return err
+		}
+		db.PublishEmail(ctx, s.db, s.bus, events.TopicEmailClicked, db.FromQueue, emailRecord.ID, linkURL)
+		return nil
+	}
+
+	if ts, err := s.db.GetTransactionalSendByTracking(ctx, tok); err == nil {
+		if err := s.db.RecordTransactionalClick(ctx, ts.ID); err != nil {
+			return err
+		}
+		db.PublishEmail(ctx, s.db, s.bus, events.TopicEmailClicked, db.FromTransactional, ts.ID, linkURL)
+		return nil
+	}
+
+	send, err := s.db.GetCampaignSendByTrackingToken(ctx, tok)
 	if err != nil {
 		return ErrNotFound
 	}
-
-	if err := s.db.RecordEmailClick(ctx, emailRecord.ID); err != nil {
+	if err := s.db.RecordCampaignClick(ctx, send.ID); err != nil {
 		return err
 	}
-	s.publish(events.TopicEmailClicked, "clicked", emailRecord)
-	return nil
+	db.PublishEmail(ctx, s.db, s.bus, events.TopicEmailClicked, db.FromCampaign, send.ID, linkURL)
+	if linkURL != "" {
+		_, _ = s.db.CreateCampaignClick(ctx, db.CreateCampaignClickParams{
+			ID:             uuid.NewString(),
+			CampaignSendID: send.ID,
+			CampaignID:     send.CampaignID,
+			ContactID:      send.ContactID,
+			LinkUrl:        linkURL,
+		})
+	}
+	return s.db.RefreshCampaignEngagement(ctx, send.CampaignID)
 }
 
 // Unsubscribe unsubscribes a contact by tracking token and cancels pending emails

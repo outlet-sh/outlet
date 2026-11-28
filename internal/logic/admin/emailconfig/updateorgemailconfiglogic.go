@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/outlet-sh/outlet/internal/access"
 	"github.com/outlet-sh/outlet/internal/services/email"
 	"github.com/outlet-sh/outlet/internal/svc"
 	"github.com/outlet-sh/outlet/internal/types"
@@ -26,6 +27,10 @@ func NewUpdateOrgEmailConfigLogic(ctx context.Context, svcCtx *svc.ServiceContex
 }
 
 func (l *UpdateOrgEmailConfigLogic) UpdateOrgEmailConfig(req *types.UpdateOrgEmailConfigRequest) (resp *types.OrgEmailConfigInfo, err error) {
+	if _, err := access.Require(l.ctx, l.svcCtx.DB, req.OrgId, access.Admin); err != nil {
+		return nil, err
+	}
+
 	// Get existing config first
 	config, err := email.GetOrgEmailConfig(l.ctx, l.svcCtx.DB, req.OrgId)
 	if err != nil {
@@ -48,15 +53,6 @@ func (l *UpdateOrgEmailConfigLogic) UpdateOrgEmailConfig(req *types.UpdateOrgEma
 	if req.BatchSize > 0 {
 		config.BatchSize = req.BatchSize
 	}
-	if req.AWSRegion != "" {
-		config.AWSRegion = req.AWSRegion
-	}
-	if req.AWSAccessKey != "" {
-		config.AWSAccessKey = req.AWSAccessKey
-	}
-	if req.AWSSecretKey != "" {
-		config.AWSSecretKey = req.AWSSecretKey
-	}
 	if req.FromEmail != "" {
 		config.FromEmail = req.FromEmail
 	}
@@ -78,8 +74,6 @@ func (l *UpdateOrgEmailConfigLogic) UpdateOrgEmailConfig(req *types.UpdateOrgEma
 		SESDailyQuota: config.SESDailyQuota,
 		WorkerCount:   config.WorkerCount,
 		BatchSize:     config.BatchSize,
-		AWSRegion:     config.AWSRegion,
-		HasOwnCreds:   config.HasOwnAWSCredentials(),
 		FromEmail:     config.FromEmail,
 		FromName:      config.FromName,
 		ReplyTo:       config.ReplyTo,

@@ -5,7 +5,9 @@ import (
 	"database/sql"
 	"fmt"
 
-	"github.com/outlet-sh/outlet/internal/middleware"
+	"github.com/outlet-sh/outlet/internal/access"
+	"github.com/outlet-sh/outlet/internal/db"
+	"github.com/outlet-sh/outlet/internal/errorx"
 	"github.com/outlet-sh/outlet/internal/svc"
 	"github.com/outlet-sh/outlet/internal/types"
 
@@ -27,20 +29,30 @@ func NewHousekeepingInactiveLogic(ctx context.Context, svcCtx *svc.ServiceContex
 }
 
 func (l *HousekeepingInactiveLogic) HousekeepingInactive(req *types.HousekeepingInactiveRequest) (resp *types.HousekeepingResponse, err error) {
-	orgID, ok := l.ctx.Value(middleware.OrgIDKey).(string)
-	if !ok {
-		return nil, fmt.Errorf("organization ID not found")
+	orgID, err := access.RequireBrand(l.ctx, l.svcCtx.DB, access.Admin)
+	if err != nil {
+		return nil, err
 	}
 
-	// Currently uses fixed 90 day window for inactive contact cleanup
-	noOpensDays := 90
+	// A contact is inactive with no open in NoOpensDays and no click in
+	// NoClicksDays, across every kind of email the brand sends.
+	opensDays, clicksDays := req.NoOpensDays, req.NoClicksDays
+	if opensDays < 0 || clicksDays < 0 {
+		return nil, errorx.NewBadRequestError("Days can't be negative.")
+	}
 
 	l.Infof("HousekeepingInactive called for org %s: NoOpensDays=%d, NoClicksDays=%d, DryRun=%v",
-		orgID, noOpensDays, req.NoClicksDays, req.DryRun)
+		orgID, opensDays, clicksDays, req.DryRun)
+
+	org := sql.NullString{String: orgID, Valid: true}
+	opensModifier := fmt.Sprintf("-%d days", opensDays)
+	clicksModifier := fmt.Sprintf("-%d days", clicksDays)
+	what := fmt.Sprintf("contacts with no opens in %d days and no clicks in %d days", opensDays, clicksDays)
 
 	if req.DryRun {
-		// Dry run - just count affected contacts
-		count, err := l.svcCtx.DB.CountInactiveContacts90Days(l.ctx, sql.NullString{String: orgID, Valid: true})
+		count, err := l.svcCtx.DB.CountInactiveContacts(l.ctx, db.CountInactiveContactsParams{
+			OrgID: org, OpensModifier: opensModifier, ClicksModifier: clicksModifier,
+		})
 		if err != nil {
 			l.Errorf("Failed to count inactive contacts: %v", err)
 			return nil, err
@@ -49,22 +61,23 @@ func (l *HousekeepingInactiveLogic) HousekeepingInactive(req *types.Housekeeping
 		return &types.HousekeepingResponse{
 			AffectedCount: int(count),
 			DryRun:        true,
-			Message:       fmt.Sprintf("Would delete %d contacts with no opens in %d days", count, noOpensDays),
+			Message:       fmt.Sprintf("Would delete %d %s", count, what),
 		}, nil
 	}
 
-	// Actually delete inactive contacts
-	deleted, err := l.svcCtx.DB.DeleteInactiveContacts90Days(l.ctx, sql.NullString{String: orgID, Valid: true})
+	deleted, err := l.svcCtx.DB.DeleteInactiveContacts(l.ctx, db.DeleteInactiveContactsParams{
+		OrgID: org, OpensModifier: opensModifier, ClicksModifier: clicksModifier,
+	})
 	if err != nil {
 		l.Errorf("Failed to delete inactive contacts: %v", err)
 		return nil, err
 	}
 
-	l.Infof("Deleted %d inactive contacts with no opens in %d days for org %s", deleted, noOpensDays, orgID)
+	l.Infof("Deleted %d %s for org %s", deleted, what, orgID)
 
 	return &types.HousekeepingResponse{
 		AffectedCount: int(deleted),
 		DryRun:        false,
-		Message:       fmt.Sprintf("Deleted %d contacts with no opens in %d days", deleted, noOpensDays),
+		Message:       fmt.Sprintf("Deleted %d %s", deleted, what),
 	}, nil
 }

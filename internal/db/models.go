@@ -61,6 +61,29 @@ type BlockedDomain struct {
 	UpdatedAt     sql.NullString `json:"updated_at"`
 }
 
+type BrandMaterial struct {
+	ID        string        `json:"id"`
+	OrgID     string        `json:"org_id"`
+	Kind      string        `json:"kind"`
+	Title     string        `json:"title"`
+	Summary   string        `json:"summary"`
+	Details   string        `json:"details"`
+	Url       string        `json:"url"`
+	ListID    sql.NullInt64 `json:"list_id"`
+	CreatedAt string        `json:"created_at"`
+	UpdatedAt string        `json:"updated_at"`
+}
+
+type BrandProfile struct {
+	OrgID     string `json:"org_id"`
+	Website   string `json:"website"`
+	Sells     string `json:"sells"`
+	Audience  string `json:"audience"`
+	Proof     string `json:"proof"`
+	Voice     string `json:"voice"`
+	UpdatedAt string `json:"updated_at"`
+}
+
 type CampaignClick struct {
 	ID             string         `json:"id"`
 	CampaignSendID string         `json:"campaign_send_id"`
@@ -71,24 +94,34 @@ type CampaignClick struct {
 	ClickedAt      sql.NullString `json:"clicked_at"`
 }
 
+type CampaignMaterial struct {
+	SequenceID string `json:"sequence_id"`
+	MaterialID string `json:"material_id"`
+}
+
 type CampaignSend struct {
-	ID            string         `json:"id"`
-	CampaignID    string         `json:"campaign_id"`
-	ContactID     string         `json:"contact_id"`
-	ListID        sql.NullInt64  `json:"list_id"`
-	Status        sql.NullString `json:"status"`
-	SentAt        sql.NullString `json:"sent_at"`
-	DeliveredAt   sql.NullString `json:"delivered_at"`
-	TrackingToken sql.NullString `json:"tracking_token"`
-	OpenedAt      sql.NullString `json:"opened_at"`
-	OpenCount     sql.NullInt64  `json:"open_count"`
-	ClickedAt     sql.NullString `json:"clicked_at"`
-	ClickCount    sql.NullInt64  `json:"click_count"`
-	ErrorMessage  sql.NullString `json:"error_message"`
-	BounceType    sql.NullString `json:"bounce_type"`
-	CreatedAt     sql.NullString `json:"created_at"`
-	RetryCount    sql.NullInt64  `json:"retry_count"`
-	FailedAt      sql.NullString `json:"failed_at"`
+	ID             string         `json:"id"`
+	CampaignID     string         `json:"campaign_id"`
+	ContactID      string         `json:"contact_id"`
+	ListID         sql.NullInt64  `json:"list_id"`
+	Status         sql.NullString `json:"status"`
+	SentAt         sql.NullString `json:"sent_at"`
+	DeliveredAt    sql.NullString `json:"delivered_at"`
+	TrackingToken  sql.NullString `json:"tracking_token"`
+	OpenedAt       sql.NullString `json:"opened_at"`
+	OpenCount      sql.NullInt64  `json:"open_count"`
+	ClickedAt      sql.NullString `json:"clicked_at"`
+	ClickCount     sql.NullInt64  `json:"click_count"`
+	ErrorMessage   sql.NullString `json:"error_message"`
+	BounceType     sql.NullString `json:"bounce_type"`
+	CreatedAt      sql.NullString `json:"created_at"`
+	RetryCount     sql.NullInt64  `json:"retry_count"`
+	FailedAt       sql.NullString `json:"failed_at"`
+	ClaimToken     sql.NullString `json:"claim_token"`
+	ClaimedAt      sql.NullString `json:"claimed_at"`
+	FirstRefusedAt sql.NullString `json:"first_refused_at"`
+	Subject        sql.NullString `json:"subject"`
+	SendAfter      sql.NullString `json:"send_after"`
 }
 
 type Contact struct {
@@ -123,6 +156,8 @@ type ContactSequenceState struct {
 	CompletedAt     sql.NullString `json:"completed_at"`
 	UnsubscribedAt  sql.NullString `json:"unsubscribed_at"`
 	PausedAt        sql.NullString `json:"paused_at"`
+	MailboxID       sql.NullString `json:"mailbox_id"`
+	StoppedReason   string         `json:"stopped_reason"`
 }
 
 type ContactTag struct {
@@ -156,6 +191,15 @@ type CustomFieldValue struct {
 	UpdatedAt    sql.NullString `json:"updated_at"`
 }
 
+type DoNotContact struct {
+	ID        int64  `json:"id"`
+	OrgID     string `json:"org_id"`
+	ListName  string `json:"list_name"`
+	Kind      string `json:"kind"`
+	Value     string `json:"value"`
+	CreatedAt string `json:"created_at"`
+}
+
 type DomainIdentity struct {
 	ID                 string         `json:"id"`
 	OrgID              string         `json:"org_id"`
@@ -170,6 +214,13 @@ type DomainIdentity struct {
 	LastCheckedAt      sql.NullString `json:"last_checked_at"`
 	CreatedAt          sql.NullString `json:"created_at"`
 	UpdatedAt          sql.NullString `json:"updated_at"`
+	Purpose            string         `json:"purpose"`
+	DnsHost            string         `json:"dns_host"`
+	DkimSelector       string         `json:"dkim_selector"`
+	TrackingHost       string         `json:"tracking_host"`
+	DnsCheck           string         `json:"dns_check"`
+	PathwayID          sql.NullString `json:"pathway_id"`
+	ConnectionID       sql.NullString `json:"connection_id"`
 }
 
 type EmailBounce struct {
@@ -281,22 +332,54 @@ type EmailList struct {
 	GoodbyeEmailBody         sql.NullString `json:"goodbye_email_body"`
 	UnsubscribeBehavior      sql.NullString `json:"unsubscribe_behavior"`
 	UnsubscribeScope         sql.NullString `json:"unsubscribe_scope"`
+	Kind                     string         `json:"kind"`
+	SegmentDescription       string         `json:"segment_description"`
+	SegmentFilters           string         `json:"segment_filters"`
 }
 
 type EmailQueue struct {
-	ID            string         `json:"id"`
-	ContactID     sql.NullString `json:"contact_id"`
-	TemplateID    sql.NullString `json:"template_id"`
-	ScheduledFor  string         `json:"scheduled_for"`
-	SentAt        sql.NullString `json:"sent_at"`
-	Status        sql.NullString `json:"status"`
-	ErrorMessage  sql.NullString `json:"error_message"`
-	CreatedAt     sql.NullString `json:"created_at"`
-	TrackingToken sql.NullString `json:"tracking_token"`
-	OpenedAt      sql.NullString `json:"opened_at"`
-	OpenCount     int64          `json:"open_count"`
-	ClickedAt     sql.NullString `json:"clicked_at"`
-	ClickCount    int64          `json:"click_count"`
+	ID             string         `json:"id"`
+	ContactID      sql.NullString `json:"contact_id"`
+	TemplateID     sql.NullString `json:"template_id"`
+	ScheduledFor   string         `json:"scheduled_for"`
+	SentAt         sql.NullString `json:"sent_at"`
+	Status         sql.NullString `json:"status"`
+	ErrorMessage   sql.NullString `json:"error_message"`
+	CreatedAt      sql.NullString `json:"created_at"`
+	TrackingToken  sql.NullString `json:"tracking_token"`
+	OpenedAt       sql.NullString `json:"opened_at"`
+	OpenCount      int64          `json:"open_count"`
+	ClickedAt      sql.NullString `json:"clicked_at"`
+	ClickCount     int64          `json:"click_count"`
+	Kind           string         `json:"kind"`
+	MailboxID      sql.NullString `json:"mailbox_id"`
+	Subject        sql.NullString `json:"subject"`
+	Body           sql.NullString `json:"body"`
+	MessageID      sql.NullString `json:"message_id"`
+	InReplyTo      sql.NullString `json:"in_reply_to"`
+	Refs           sql.NullString `json:"refs"`
+	ClaimToken     sql.NullString `json:"claim_token"`
+	ClaimedAt      sql.NullString `json:"claimed_at"`
+	FirstRefusedAt sql.NullString `json:"first_refused_at"`
+	AuthoredBy     string         `json:"authored_by"`
+}
+
+type EmailReply struct {
+	ID             string         `json:"id"`
+	OrgID          string         `json:"org_id"`
+	MailboxID      string         `json:"mailbox_id"`
+	ContactID      sql.NullString `json:"contact_id"`
+	QueueID        sql.NullString `json:"queue_id"`
+	SequenceID     sql.NullString `json:"sequence_id"`
+	FromEmail      string         `json:"from_email"`
+	Subject        string         `json:"subject"`
+	Body           string         `json:"body"`
+	MessageID      string         `json:"message_id"`
+	InReplyTo      string         `json:"in_reply_to"`
+	Refs           string         `json:"refs"`
+	Classification string         `json:"classification"`
+	Handled        int64          `json:"handled"`
+	ReceivedAt     string         `json:"received_at"`
 }
 
 type EmailSequence struct {
@@ -312,6 +395,12 @@ type EmailSequence struct {
 	SequenceType           sql.NullString `json:"sequence_type"`
 	CreatedAt              sql.NullString `json:"created_at"`
 	OnCompletionSequenceID sql.NullString `json:"on_completion_sequence_id"`
+	ApprovalMode           string         `json:"approval_mode"`
+	WindowStartHour        int64          `json:"window_start_hour"`
+	WindowEndHour          int64          `json:"window_end_hour"`
+	TrackOpens             int64          `json:"track_opens"`
+	TrackClicks            int64          `json:"track_clicks"`
+	AuthoredBy             string         `json:"authored_by"`
 }
 
 type EmailTemplate struct {
@@ -359,6 +448,19 @@ type EmailValidationCache struct {
 	CheckedAt  string `json:"checked_at"`
 }
 
+type GdprDeletion struct {
+	ID                 string `json:"id"`
+	OrgID              string `json:"org_id"`
+	ContactID          string `json:"contact_id"`
+	EmailSha256        string `json:"email_sha256"`
+	RequestedBy        string `json:"requested_by"`
+	RequestedByEmail   string `json:"requested_by_email"`
+	Via                string `json:"via"`
+	ProvidersRequested int64  `json:"providers_requested"`
+	ProviderResults    string `json:"provider_results"`
+	CreatedAt          string `json:"created_at"`
+}
+
 type ImportJob struct {
 	ID            string         `json:"id"`
 	OrgID         string         `json:"org_id"`
@@ -390,6 +492,61 @@ type ListSubscriber struct {
 	UnsubscribedAt     sql.NullString `json:"unsubscribed_at"`
 }
 
+type Mailbox struct {
+	ID              string         `json:"id"`
+	OrgID           string         `json:"org_id"`
+	DomainID        string         `json:"domain_id"`
+	Email           string         `json:"email"`
+	FromName        string         `json:"from_name"`
+	Signature       string         `json:"signature"`
+	SmtpHost        string         `json:"smtp_host"`
+	SmtpPort        int64          `json:"smtp_port"`
+	SmtpUsername    string         `json:"smtp_username"`
+	SmtpPasswordEnc []byte         `json:"smtp_password_enc"`
+	ImapHost        string         `json:"imap_host"`
+	ImapPort        int64          `json:"imap_port"`
+	ImapUsername    string         `json:"imap_username"`
+	ImapPasswordEnc []byte         `json:"imap_password_enc"`
+	Status          string         `json:"status"`
+	PausedReason    string         `json:"paused_reason"`
+	WarmupStartedAt string         `json:"warmup_started_at"`
+	NextSendAt      sql.NullString `json:"next_send_at"`
+	ImapUidValidity int64          `json:"imap_uid_validity"`
+	ImapLastUid     int64          `json:"imap_last_uid"`
+	LastError       string         `json:"last_error"`
+	CreatedAt       string         `json:"created_at"`
+	DailyLimit      sql.NullInt64  `json:"daily_limit"`
+	ServiceRef      string         `json:"service_ref"`
+}
+
+type MailboxConnection struct {
+	ID          string        `json:"id"`
+	OrgID       string        `json:"org_id"`
+	PathwayID   string        `json:"pathway_id"`
+	Service     string        `json:"service"`
+	Name        string        `json:"name"`
+	ApiKeyEnc   []byte        `json:"api_key_enc"`
+	DailyLimit  sql.NullInt64 `json:"daily_limit"`
+	WarmupStart sql.NullInt64 `json:"warmup_start"`
+	WarmupStep  sql.NullInt64 `json:"warmup_step"`
+	CreatedAt   string        `json:"created_at"`
+}
+
+type MailboxServiceQuote struct {
+	ID           string         `json:"id"`
+	OrgID        string         `json:"org_id"`
+	ConnectionID string         `json:"connection_id"`
+	Service      string         `json:"service"`
+	Kind         string         `json:"kind"`
+	Request      string         `json:"request"`
+	PriceCents   sql.NullInt64  `json:"price_cents"`
+	Currency     string         `json:"currency"`
+	Summary      string         `json:"summary"`
+	ExpiresAt    string         `json:"expires_at"`
+	UsedAt       sql.NullString `json:"used_at"`
+	CreatedAt    string         `json:"created_at"`
+}
+
 type McpApiKey struct {
 	ID         string         `json:"id"`
 	UserID     string         `json:"user_id"`
@@ -402,6 +559,18 @@ type McpApiKey struct {
 	RevokedAt  sql.NullString `json:"revoked_at"`
 	CreatedAt  sql.NullString `json:"created_at"`
 	UpdatedAt  sql.NullString `json:"updated_at"`
+}
+
+type McpAuditLog struct {
+	ID        string         `json:"id"`
+	UserID    string         `json:"user_id"`
+	UserEmail string         `json:"user_email"`
+	Tool      string         `json:"tool"`
+	Action    string         `json:"action"`
+	OrgID     sql.NullString `json:"org_id"`
+	Target    sql.NullString `json:"target"`
+	Result    string         `json:"result"`
+	CreatedAt string         `json:"created_at"`
 }
 
 type McpOauthClient struct {
@@ -429,6 +598,21 @@ type McpOauthCode struct {
 	CodeChallengeMethod sql.NullString `json:"code_challenge_method"`
 	ExpiresAt           string         `json:"expires_at"`
 	UsedAt              sql.NullString `json:"used_at"`
+	CreatedAt           sql.NullString `json:"created_at"`
+}
+
+type McpOauthRequest struct {
+	ID                  string         `json:"id"`
+	RequestHash         string         `json:"request_hash"`
+	BrowserHash         string         `json:"browser_hash"`
+	ClientID            string         `json:"client_id"`
+	RedirectUri         string         `json:"redirect_uri"`
+	Scope               string         `json:"scope"`
+	State               string         `json:"state"`
+	CodeChallenge       string         `json:"code_challenge"`
+	CodeChallengeMethod string         `json:"code_challenge_method"`
+	Email               string         `json:"email"`
+	ExpiresAt           string         `json:"expires_at"`
 	CreatedAt           sql.NullString `json:"created_at"`
 }
 
@@ -523,19 +707,28 @@ type OrgUser struct {
 }
 
 type Organization struct {
-	ID              string         `json:"id"`
-	Name            string         `json:"name"`
-	Slug            string         `json:"slug"`
-	ApiKey          string         `json:"api_key"`
-	ApiKeyCreatedAt sql.NullString `json:"api_key_created_at"`
-	FromName        sql.NullString `json:"from_name"`
-	FromEmail       sql.NullString `json:"from_email"`
-	ReplyTo         sql.NullString `json:"reply_to"`
-	MaxContacts     sql.NullInt64  `json:"max_contacts"`
-	Settings        sql.NullString `json:"settings"`
-	AppUrl          sql.NullString `json:"app_url"`
-	CreatedAt       sql.NullString `json:"created_at"`
-	UpdatedAt       sql.NullString `json:"updated_at"`
+	ID                   string         `json:"id"`
+	Name                 string         `json:"name"`
+	Slug                 string         `json:"slug"`
+	ApiKey               string         `json:"api_key"`
+	ApiKeyCreatedAt      sql.NullString `json:"api_key_created_at"`
+	FromName             sql.NullString `json:"from_name"`
+	FromEmail            sql.NullString `json:"from_email"`
+	ReplyTo              sql.NullString `json:"reply_to"`
+	MaxContacts          sql.NullInt64  `json:"max_contacts"`
+	Settings             sql.NullString `json:"settings"`
+	AppUrl               sql.NullString `json:"app_url"`
+	CreatedAt            sql.NullString `json:"created_at"`
+	UpdatedAt            sql.NullString `json:"updated_at"`
+	OutboundEnabled      int64          `json:"outbound_enabled"`
+	OutboundPausedReason string         `json:"outbound_paused_reason"`
+	MailingAddress       string         `json:"mailing_address"`
+	OutboundOptOutLine   string         `json:"outbound_opt_out_line"`
+	OutboundTimezone     string         `json:"outbound_timezone"`
+	DnsTokenEnc          []byte         `json:"dns_token_enc"`
+	DncCustomerDomains   int64          `json:"dnc_customer_domains"`
+	DncCheckUrl          string         `json:"dnc_check_url"`
+	DncCheckSecretEnc    []byte         `json:"dnc_check_secret_enc"`
 }
 
 type PlatformSetting struct {
@@ -561,6 +754,42 @@ type RuleTemplate struct {
 	CreatedAt          sql.NullString `json:"created_at"`
 }
 
+type SendCount struct {
+	PathwayID string `json:"pathway_id"`
+	SenderID  string `json:"sender_id"`
+	Day       string `json:"day"`
+	N         int64  `json:"n"`
+}
+
+type SendingPathway struct {
+	ID                   string         `json:"id"`
+	OrgID                string         `json:"org_id"`
+	Name                 string         `json:"name"`
+	Provider             string         `json:"provider"`
+	CarriesTransactional int64          `json:"carries_transactional"`
+	CarriesMarketing     int64          `json:"carries_marketing"`
+	CarriesOutreach      int64          `json:"carries_outreach"`
+	AwsRegion            string         `json:"aws_region"`
+	AwsAccessKeyEnc      []byte         `json:"aws_access_key_enc"`
+	AwsSecretKeyEnc      []byte         `json:"aws_secret_key_enc"`
+	SmtpHost             string         `json:"smtp_host"`
+	SmtpPort             int64          `json:"smtp_port"`
+	SmtpUsername         string         `json:"smtp_username"`
+	SmtpPasswordEnc      []byte         `json:"smtp_password_enc"`
+	DailyLimit           int64          `json:"daily_limit"`
+	WarmupStart          int64          `json:"warmup_start"`
+	WarmupStep           int64          `json:"warmup_step"`
+	MinGapSeconds        int64          `json:"min_gap_seconds"`
+	MaxGapSeconds        int64          `json:"max_gap_seconds"`
+	PauseBounceRate      float64        `json:"pause_bounce_rate"`
+	PauseMinBounces      int64          `json:"pause_min_bounces"`
+	PauseSpamBlocks      int64          `json:"pause_spam_blocks"`
+	PauseComplaints      int64          `json:"pause_complaints"`
+	NextSendAt           sql.NullString `json:"next_send_at"`
+	CreatedAt            string         `json:"created_at"`
+	DailyNewProspects    int64          `json:"daily_new_prospects"`
+}
+
 type SequenceEntryRule struct {
 	ID          string         `json:"id"`
 	SequenceID  string         `json:"sequence_id"`
@@ -569,6 +798,16 @@ type SequenceEntryRule struct {
 	Priority    sql.NullInt64  `json:"priority"`
 	IsActive    sql.NullInt64  `json:"is_active"`
 	CreatedAt   sql.NullString `json:"created_at"`
+}
+
+type SignInCode struct {
+	ID        string         `json:"id"`
+	UserID    string         `json:"user_id"`
+	TokenHash string         `json:"token_hash"`
+	CodeHash  string         `json:"code_hash"`
+	Attempts  int64          `json:"attempts"`
+	ExpiresAt string         `json:"expires_at"`
+	CreatedAt sql.NullString `json:"created_at"`
 }
 
 type SubscriberCustomField struct {
@@ -626,6 +865,7 @@ type TransactionalSend struct {
 	ContextData   sql.NullString `json:"context_data"`
 	ErrorMessage  sql.NullString `json:"error_message"`
 	CreatedAt     sql.NullString `json:"created_at"`
+	Subject       sql.NullString `json:"subject"`
 }
 
 type User struct {
@@ -677,6 +917,20 @@ type Webhook struct {
 	UpdatedAt         sql.NullString `json:"updated_at"`
 }
 
+type WebhookDelivery struct {
+	ID             string         `json:"id"`
+	WebhookID      string         `json:"webhook_id"`
+	Event          string         `json:"event"`
+	Payload        string         `json:"payload"`
+	Status         string         `json:"status"`
+	Attempts       int64          `json:"attempts"`
+	NextAttemptAt  sql.NullString `json:"next_attempt_at"`
+	LastStatusCode sql.NullInt64  `json:"last_status_code"`
+	LastError      sql.NullString `json:"last_error"`
+	CreatedAt      string         `json:"created_at"`
+	UpdatedAt      string         `json:"updated_at"`
+}
+
 type WebhookLog struct {
 	ID          string         `json:"id"`
 	WebhookID   string         `json:"webhook_id"`
@@ -687,4 +941,6 @@ type WebhookLog struct {
 	Error       sql.NullString `json:"error"`
 	DurationMs  sql.NullInt64  `json:"duration_ms"`
 	DeliveredAt sql.NullString `json:"delivered_at"`
+	DeliveryID  sql.NullString `json:"delivery_id"`
+	Attempt     sql.NullInt64  `json:"attempt"`
 }

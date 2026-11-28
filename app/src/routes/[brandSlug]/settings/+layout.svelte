@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { page } from '$app/stores';
+	import { scrollActiveTab } from '$lib/actions/scrollActiveTab';
 
 	const { children } = $props();
 
@@ -9,8 +10,10 @@
 	let tabs = $derived([
 		{ name: 'General', href: `/${brandSlug}/settings` },
 		{ name: 'Email', href: `/${brandSlug}/settings/email` },
+		{ name: 'Sending', href: `/${brandSlug}/settings/sending` },
 		{ name: 'SMTP', href: `/${brandSlug}/settings/smtp` },
 		{ name: 'Webhooks', href: `/${brandSlug}/settings/webhooks` },
+		{ name: 'People', href: `/${brandSlug}/settings/people` },
 		{ name: 'Privacy', href: `/${brandSlug}/settings/privacy` }
 	]);
 
@@ -26,20 +29,18 @@
 			<p class="mt-1 text-sm text-text-muted">Manage your brand configuration</p>
 		</div>
 
-		<div class="border-b border-border">
-			<nav class="-mb-px flex space-x-8">
-				{#each tabs as tab}
-					<a
-						href={tab.href}
-						class="whitespace-nowrap border-b-2 py-4 px-1 text-sm font-medium {isActive(tab.href)
-							? 'border-primary text-primary'
-							: 'border-transparent text-text-muted hover:border-border hover:text-text'}"
-					>
-						{tab.name}
-					</a>
-				{/each}
-			</nav>
-		</div>
+		<nav class="tab-nav" use:scrollActiveTab={$page.url.pathname}>
+			{#each tabs as tab}
+				<a
+					href={tab.href}
+					aria-current={isActive(tab.href) ? 'page' : undefined}
+					class="tab-nav-item"
+					class:active={isActive(tab.href)}
+				>
+					{tab.name}
+				</a>
+			{/each}
+		</nav>
 
 		<div class="mt-6">
 			{@render children()}

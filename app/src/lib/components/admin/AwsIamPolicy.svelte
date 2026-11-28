@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { Card, CodeBlock } from '$lib/components/ui';
-	import { Copy, Check, ExternalLink, HelpCircle } from 'lucide-svelte';
+	import { Copy, Check, ExternalLink, HelpCircle } from '@lucide/svelte';
 
 	let { compact = false }: { compact?: boolean } = $props();
 
@@ -24,7 +24,19 @@
         "ses:ListIdentities",
         "ses:DeleteIdentity",
         "ses:SetIdentityFeedbackForwardingEnabled",
-        "ses:SetIdentityNotificationTopic"
+        "ses:SetIdentityNotificationTopic",
+        "ses:GetIdentityNotificationAttributes",
+        "ses:SetIdentityMailFromDomain",
+        "ses:GetIdentityMailFromDomainAttributes"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "OutletSNSBounceNotifications",
+      "Effect": "Allow",
+      "Action": [
+        "sns:CreateTopic",
+        "sns:Subscribe"
       ],
       "Resource": "*"
     },
@@ -56,7 +68,7 @@
 	<div class="space-y-3">
 		<div class="flex items-center justify-between">
 			<div class="flex items-center gap-2">
-				<HelpCircle class="w-4 h-4 text-amber-500" />
+				<HelpCircle class="w-4 h-4 text-warning" />
 				<span class="text-sm font-medium text-text">Required IAM Policy</span>
 			</div>
 			<button
@@ -74,7 +86,7 @@
 			</button>
 		</div>
 		<p class="text-xs text-text-muted">
-			Includes SES email permissions and S3 backup permissions. Replace <code
+			Includes SES sending and domain permissions, SNS for bounce and complaint notifications, and S3 backup permissions. Replace <code
 				class="bg-surface-tertiary px-1 rounded">YOUR-BACKUP-BUCKET</code
 			> with your bucket name, or remove the S3 section if not using cloud backups.
 		</p>
@@ -85,7 +97,7 @@
 	<Card>
 		<div class="flex items-center justify-between mb-4">
 			<div class="flex items-center gap-2">
-				<HelpCircle class="w-5 h-5 text-amber-500" />
+				<HelpCircle class="w-5 h-5 text-warning" />
 				<h3 class="font-semibold text-text">Required IAM Policy</h3>
 			</div>
 			<button

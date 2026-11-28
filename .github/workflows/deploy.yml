@@ -1,14 +1,26 @@
 name: Build and Deploy
 
+# main builds, tests and pushes a container image; pull requests build and
+# test without pushing.
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - "**.md"
   pull_request:
     branches: [main]
+    paths-ignore:
+      - "**.md"
+  workflow_dispatch:
 
 env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository }}
+
+# A newer push cancels any in-flight build of the same ref.
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build-and-push:
@@ -20,6 +32,11 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+
+      - name: Test
+        run: |
+          docker run --rm -v "$PWD":/src -w /src -e GOFLAGS=-buildvcs=false \
+            golang:1.27-alpine go test ./...
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -52,19 +69,9 @@ jobs:
         with:
           context: .
           target: production
+          platforms: linux/amd64
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels}}
+          labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
-
-  trigger-deployment:
-    needs: [build-and-push]
-    runs-on: ubuntu-latest
-    if: github.ref == 'refs/heads/main'
-    steps:
-      - name: Deployment notification
-        run: |
-          echo "Docker image pushed to GHCR"
-          echo "DOSync on production server will detect and deploy automatically"
-          echo "Monitor deployment: docker logs dosync -f"

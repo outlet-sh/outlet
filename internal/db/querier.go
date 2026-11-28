@@ -10,38 +10,73 @@ import (
 )
 
 type Querier interface {
+	AcceptOrgInvitation(ctx context.Context, id string) (int64, error)
 	AddBlockedDomain(ctx context.Context, arg AddBlockedDomainParams) (BlockedDomain, error)
 	AddContactTag(ctx context.Context, arg AddContactTagParams) (ContactTag, error)
+	// ---- do not contact -------------------------------------------------------------------
+	AddDoNotContact(ctx context.Context, arg AddDoNotContactParams) (int64, error)
 	// ========== SUPPRESSION LIST ==========
 	AddToSuppressionList(ctx context.Context, arg AddToSuppressionListParams) (SuppressionList, error)
 	AddUserToOrganization(ctx context.Context, arg AddUserToOrganizationParams) error
+	ApproveOutreachDraft(ctx context.Context, arg ApproveOutreachDraftParams) (int64, error)
+	// The average number of steps in the brand's active outreach campaigns.
+	AverageOutreachSteps(ctx context.Context, orgID sql.NullString) (float64, error)
 	BlockContact(ctx context.Context, id string) error
 	// ========== BLOCK CONTACT BY EMAIL ==========
 	BlockContactByEmail(ctx context.Context, email string) error
 	// Used when subscribing with multiple field values at once
 	BulkCreateCustomFieldValues(ctx context.Context, arg BulkCreateCustomFieldValuesParams) error
 	BulkInsertBlockedDomains(ctx context.Context, arg BulkInsertBlockedDomainsParams) error
+	CampaignSendRefusedSince(ctx context.Context, id string) (sql.NullString, error)
 	CancelAllContactSequences(ctx context.Context, arg CancelAllContactSequencesParams) error
 	CancelContactSequence(ctx context.Context, arg CancelContactSequenceParams) error
 	CancelEmail(ctx context.Context, id string) error
 	CancelEmailsForContact(ctx context.Context, contactID sql.NullString) error
 	CancelImportJob(ctx context.Context, arg CancelImportJobParams) error
+	// A reply, bounce or opt-out cancels everything still waiting for the person.
+	CancelOpenOutreachForContact(ctx context.Context, contactID sql.NullString) error
 	CancelPendingEmailsForContactSequence(ctx context.Context, arg CancelPendingEmailsForContactSequenceParams) error
 	CancelValidationJob(ctx context.Context, arg CancelValidationJobParams) (int64, error)
+	// The send counts of a moved domain's mailboxes go to their new pool, so a
+	// move never resets a mailbox's day.
+	CarryDomainSendCounts(ctx context.Context, arg CarryDomainSendCountsParams) error
 	CheckCampaignSendExists(ctx context.Context, arg CheckCampaignSendExistsParams) (int64, error)
 	CheckEmailExists(ctx context.Context, email string) (int64, error)
 	// Check if an event has already been processed by a rule
 	CheckEventProcessed(ctx context.Context, arg CheckEventProcessedParams) (int64, error)
 	CheckListSubscription(ctx context.Context, arg CheckListSubscriptionParams) (int64, error)
+	// Moves a pending job to processing. Only one import worker wins it.
+	ClaimImportJob(ctx context.Context, id string) (int64, error)
+	// Takes the mailbox's next send slot, only when its spacing has passed.
+	ClaimMailboxSpacing(ctx context.Context, arg ClaimMailboxSpacingParams) (int64, error)
+	// Claimed once: only one sender moves a row from pending to sending.
+	ClaimOutreachEmail(ctx context.Context, arg ClaimOutreachEmailParams) (int64, error)
+	// ---- limits -----------------------------------------------------------------
+	// Takes the pathway's next send slot, only when its spacing has passed.
+	ClaimPathwaySpacing(ctx context.Context, arg ClaimPathwaySpacingParams) (int64, error)
+	// Claims up to limit_count pending sends of campaigns that are sending.
+	ClaimPendingCampaignSends(ctx context.Context, arg ClaimPendingCampaignSendsParams) error
+	// Claims up to limit_count due sequence emails. Skips unsubscribed or blocked
+	// contacts, paused or stopped sequences, and contacts who left the list.
+	ClaimPendingEmails(ctx context.Context, arg ClaimPendingEmailsParams) error
 	// Leases due pending rows of a job for 10 minutes so a crash mid-batch only delays them.
 	ClaimPendingValidations(ctx context.Context, arg ClaimPendingValidationsParams) ([]EmailValidation, error)
+	// Claims a delivery for one try: a waiting one that is due, or one whose
+	// earlier claim lapsed. With force, a waiting or finished one is claimed
+	// whenever (Send again); one in flight never is.
+	ClaimWebhookDelivery(ctx context.Context, arg ClaimWebhookDeliveryParams) (WebhookDelivery, error)
 	CleanupExpiredMCPOAuthCodes(ctx context.Context) error
 	CleanupExpiredMCPOAuthTokens(ctx context.Context) error
 	// Delete sessions older than 30 days
 	CleanupOldMCPSessions(ctx context.Context) error
+	// A domain's mailboxes after it moves to another connection: the old
+	// service's ids mean nothing there; a sync links them again.
+	ClearDomainMailboxServiceRefs(ctx context.Context, domainID string) error
 	ClearSuppressionList(ctx context.Context, orgID string) error
 	CompleteContactSequence(ctx context.Context, arg CompleteContactSequenceParams) error
 	CompleteValidationJob(ctx context.Context, id string) error
+	// The token is kept so opening the link again (a link scanner often opens
+	// it first) shows "confirmed" instead of "invalid link"
 	ConfirmListSubscription(ctx context.Context, token sql.NullString) (ListSubscriber, error)
 	CountActiveSequencesForContact(ctx context.Context, contactID sql.NullString) (int64, error)
 	CountActiveSubscribers(ctx context.Context, listID int64) (int64, error)
@@ -49,29 +84,62 @@ type Querier interface {
 	CountAutomationLog(ctx context.Context, arg CountAutomationLogParams) (int64, error)
 	CountBackups(ctx context.Context) (int64, error)
 	CountBlockedDomains(ctx context.Context, orgID string) (int64, error)
-	CountBouncesInDateRange(ctx context.Context, arg CountBouncesInDateRangeParams) (int64, error)
 	CountCampaignSendsByStatus(ctx context.Context, arg CountCampaignSendsByStatusParams) (int64, error)
 	CountCampaigns(ctx context.Context, orgID string) (int64, error)
 	CountCampaignsByStatus(ctx context.Context, arg CountCampaignsByStatusParams) (int64, error)
-	CountComplaintsInDateRange(ctx context.Context, arg CountComplaintsInDateRangeParams) (int64, error)
 	CountContacts(ctx context.Context) (int64, error)
 	CountContactsByOrg(ctx context.Context, orgID sql.NullString) (int64, error)
 	CountContactsByStatus(ctx context.Context, status sql.NullString) (int64, error)
 	CountContactsByTag(ctx context.Context, tag string) (int64, error)
 	CountCustomFieldsByList(ctx context.Context, listID int64) (int64, error)
+	// Outreach emails waiting on a domain's mailboxes: drafts, approved, sending.
+	CountDomainWaitingOutreach(ctx context.Context, domainID string) (int64, error)
 	CountEmailDesigns(ctx context.Context, orgID string) (int64, error)
 	CountEmailDesignsByCategory(ctx context.Context, arg CountEmailDesignsByCategoryParams) (int64, error)
-	CountInactiveContacts90Days(ctx context.Context, orgID sql.NullString) (int64, error)
+	// How many replies ListEmailReplies returns for the same filter, without
+	// its limit: the overview's counts of replies waiting are this, so they
+	// always match the Replies tab.
+	CountEmailReplies(ctx context.Context, arg CountEmailRepliesParams) (int64, error)
+	// Inactive contacts: on a list as an active subscriber (added, imported or
+	// confirmed), not unsubscribed, with no open in the opens
+	// window and no click in the clicks window. Count and Delete share the one
+	// predicate, so the preview is what the delete removes.
+	CountInactiveContacts(ctx context.Context, arg CountInactiveContactsParams) (int64, error)
 	CountListSubscribers(ctx context.Context, arg CountListSubscribersParams) (int64, error)
+	// Bounces, spam blocks or complaints on one mailbox since a time.
+	CountMailboxRepliesSince(ctx context.Context, arg CountMailboxRepliesSinceParams) (int64, error)
+	CountMailboxSentSince(ctx context.Context, arg CountMailboxSentSinceParams) (int64, error)
+	CountMailboxStatesForSequence(ctx context.Context, sequenceID sql.NullString) ([]CountMailboxStatesForSequenceRow, error)
 	// Count rules with optional filters
 	CountOrgRules(ctx context.Context, arg CountOrgRulesParams) (int64, error)
+	// A domain belongs to one brand: brands verify their domains on a shared
+	// SES account, so a second brand holding the same domain could send as it
+	// or delete it from SES.
+	CountOtherBrandsWithDomain(ctx context.Context, arg CountOtherBrandsWithDomainParams) (int64, error)
+	// Emails of one outreach sequence written and waiting for approval.
+	CountOutreachDraftsInSequence(ctx context.Context, sequenceID sql.NullString) (int64, error)
+	CountOutreachEmailsByStatus(ctx context.Context, orgID sql.NullString) ([]CountOutreachEmailsByStatusRow, error)
+	// Whether a From domain belongs to a pathway.
+	CountPathwayDomain(ctx context.Context, arg CountPathwayDomainParams) (int64, error)
 	CountPendingCampaignSends(ctx context.Context, campaignID string) (int64, error)
 	CountPendingValidations(ctx context.Context, jobID sql.NullString) (int64, error)
+	// Every person on a brand's outreach lists, once each: the Prospects tab's
+	// total with no filter.
+	CountProspectPeople(ctx context.Context, orgID string) (int64, error)
+	CountProspectsByStatus(ctx context.Context, orgID string) ([]CountProspectsByStatusRow, error)
+	// Each outreach list's people by status.
+	CountSegmentProspects(ctx context.Context, orgID string) ([]CountSegmentProspectsRow, error)
 	CountSentCampaignSends(ctx context.Context, campaignID string) (int64, error)
+	CountSignInCodeAttempt(ctx context.Context, userID string) (SignInCode, error)
 	CountSuppressedEmails(ctx context.Context, orgID string) (int64, error)
 	CountTemplatesBySequence(ctx context.Context, sequenceID sql.NullString) (int64, error)
 	CountTransactionalEmails(ctx context.Context, orgID string) (int64, error)
 	CountTransactionalSends(ctx context.Context, templateID string) (int64, error)
+	// Unconfirmed contacts: double opt-in signups who never confirmed. A contact
+	// is one when a subscription of theirs has waited for confirmation longer
+	// than the window and they have no other subscription: someone added by
+	// hand, imported, confirmed or found for outreach is never one. Count and
+	// Delete share the one predicate, so the preview is what the delete removes.
 	CountUnconfirmedContactsOlderThan(ctx context.Context, arg CountUnconfirmedContactsOlderThanParams) (int64, error)
 	CountUsers(ctx context.Context, arg CountUsersParams) (int64, error)
 	CountValidationJobStatuses(ctx context.Context, jobID sql.NullString) ([]CountValidationJobStatusesRow, error)
@@ -79,11 +147,15 @@ type Querier interface {
 	CountValidationResults(ctx context.Context, arg CountValidationResultsParams) (int64, error)
 	// Checks completed in [from_time, until_time), grouped by source.
 	CountValidationUsageBySource(ctx context.Context, arg CountValidationUsageBySourceParams) ([]CountValidationUsageBySourceRow, error)
+	// Deliveries of a webhook still waiting for a try.
+	CountWebhookBacklog(ctx context.Context, webhookID string) (int64, error)
 	CountWebhookLogs(ctx context.Context, webhookID string) (int64, error)
 	CreateAuthToken(ctx context.Context, arg CreateAuthTokenParams) (AuthToken, error)
 	CreateBackupRecord(ctx context.Context, arg CreateBackupRecordParams) (BackupHistory, error)
 	// ========== BLOCKED DOMAINS ==========
 	CreateBlockedDomain(ctx context.Context, arg CreateBlockedDomainParams) (BlockedDomain, error)
+	// ---- materials ------------------------------------------------------------------------
+	CreateBrandMaterial(ctx context.Context, arg CreateBrandMaterialParams) (BrandMaterial, error)
 	// Email Campaigns (One-time Broadcasts)
 	// Campaign management
 	CreateCampaign(ctx context.Context, arg CreateCampaignParams) (EmailCampaign, error)
@@ -99,32 +171,56 @@ type Querier interface {
 	CreateDomainIdentity(ctx context.Context, arg CreateDomainIdentityParams) (DomainIdentity, error)
 	// Email blocklist queries for bounce and complaint management
 	// ========== BOUNCES ==========
+	// A permanent bounce stays permanent; a later transient one must not unblock it
 	CreateEmailBounce(ctx context.Context, arg CreateEmailBounceParams) (EmailBounce, error)
 	CreateEmailClick(ctx context.Context, arg CreateEmailClickParams) (EmailClick, error)
 	// ========== COMPLAINTS ==========
 	CreateEmailComplaint(ctx context.Context, arg CreateEmailComplaintParams) (EmailComplaint, error)
 	// Email Designs (Global Templates)
 	// Reusable email designs at org level
+	// id is AUTOINCREMENT; passing one made every insert use 0
 	CreateEmailDesign(ctx context.Context, arg CreateEmailDesignParams) (EmailDesign, error)
 	CreateEmailList(ctx context.Context, arg CreateEmailListParams) (EmailList, error)
+	// ---- replies ------------------------------------------------------------------
+	CreateEmailReply(ctx context.Context, arg CreateEmailReplyParams) (EmailReply, error)
 	CreateEntryRule(ctx context.Context, arg CreateEntryRuleParams) (SequenceEntryRule, error)
+	// GDPR deletions audit log
+	CreateGDPRDeletion(ctx context.Context, arg CreateGDPRDeletionParams) error
 	// ========== IMPORT JOBS ==========
 	CreateImportJob(ctx context.Context, arg CreateImportJobParams) (ImportJob, error)
 	CreateListSubscriber(ctx context.Context, arg CreateListSubscriberParams) (ListSubscriber, error)
 	// MCP API Keys
 	CreateMCPAPIKey(ctx context.Context, arg CreateMCPAPIKeyParams) (McpApiKey, error)
+	// MCP audit log (every change made through MCP)
+	CreateMCPAuditLog(ctx context.Context, arg CreateMCPAuditLogParams) error
 	// MCP OAuth Clients
 	CreateMCPOAuthClient(ctx context.Context, arg CreateMCPOAuthClientParams) (McpOauthClient, error)
 	// MCP OAuth Authorization Codes
 	CreateMCPOAuthCode(ctx context.Context, arg CreateMCPOAuthCodeParams) (McpOauthCode, error)
+	// MCP OAuth sign-ins in progress
+	CreateMCPOAuthRequest(ctx context.Context, arg CreateMCPOAuthRequestParams) error
 	// MCP OAuth Tokens
 	CreateMCPOAuthToken(ctx context.Context, arg CreateMCPOAuthTokenParams) (McpOauthToken, error)
+	// ---- mailboxes ----------------------------------------------------------------
+	CreateMailbox(ctx context.Context, arg CreateMailboxParams) (Mailbox, error)
+	// A mailbox pool's connections to mailbox services, their quotes, and the
+	// services' ids for the mailboxes.
+	CreateMailboxConnection(ctx context.Context, arg CreateMailboxConnectionParams) (MailboxConnection, error)
+	CreateMailboxServiceQuote(ctx context.Context, arg CreateMailboxServiceQuoteParams) (MailboxServiceQuote, error)
 	CreateNetworkInstance(ctx context.Context, arg CreateNetworkInstanceParams) (NetworkInstance, error)
+	CreateOrgInvitation(ctx context.Context, arg CreateOrgInvitationParams) (OrgInvitation, error)
 	// Create a new rule
 	CreateOrgRule(ctx context.Context, arg CreateOrgRuleParams) (OrgRule, error)
 	CreateOrganization(ctx context.Context, arg CreateOrganizationParams) (Organization, error)
+	// ---- outreach domains (domain_identities with purpose 'outreach') -------------
+	CreateOutreachDomain(ctx context.Context, arg CreateOutreachDomainParams) (DomainIdentity, error)
 	// Create a new rule template (platform admin only)
 	CreateRuleTemplate(ctx context.Context, arg CreateRuleTemplateParams) (RuleTemplate, error)
+	// Sending pathways: the ways a brand delivers mail, which kinds each one
+	// carries, and the per-sender limits email.Send enforces.
+	CreateSendingPathway(ctx context.Context, arg CreateSendingPathwayParams) (SendingPathway, error)
+	// A new sequence sends each email its delay after the contact joins (no
+	// fixed send hour), as the app shows; a send hour is set with UpdateSequence.
 	CreateSequence(ctx context.Context, arg CreateSequenceParams) (EmailSequence, error)
 	CreateTemplate(ctx context.Context, arg CreateTemplateParams) (EmailTemplate, error)
 	// Transactional Emails
@@ -132,25 +228,43 @@ type Querier interface {
 	// Templates
 	CreateTransactionalEmail(ctx context.Context, arg CreateTransactionalEmailParams) (TransactionalEmail, error)
 	// Sends (Logging)
+	// subject is the subject the person gets, its merge tags filled.
 	CreateTransactionalSend(ctx context.Context, arg CreateTransactionalSendParams) (TransactionalSend, error)
 	CreateUser(ctx context.Context, arg CreateUserParams) (CreateUserRow, error)
 	// ========== VALIDATION JOBS ==========
 	CreateValidationJob(ctx context.Context, arg CreateValidationJobParams) (ValidationJob, error)
 	CreateWebhook(ctx context.Context, arg CreateWebhookParams) (Webhook, error)
+	// Deliveries: one event for one webhook, tried until it succeeds or runs out
+	// of tries (internal/services/webhook).
+	// A new delivery starts claimed by the try that follows at once; the claim
+	// lapses at claim_until if that try never finishes.
+	CreateWebhookDelivery(ctx context.Context, arg CreateWebhookDeliveryParams) (WebhookDelivery, error)
 	CreateWebhookLog(ctx context.Context, arg CreateWebhookLogParams) (WebhookLog, error)
 	DeactivateMCPOAuthClient(ctx context.Context, id string) error
+	// ---- deferring held-back sends ---------------------------------------------------
+	// A send that failed for now (a pathway limit, a 4xx, a dropped connection)
+	// waits, unclaimed and pending, to be claimed again after send_after. A sent
+	// or failed send is final and never goes back.
+	// refused_at is set for a refusal (not a limit hold): the first one is kept.
+	DeferCampaignSend(ctx context.Context, arg DeferCampaignSendParams) error
+	// A sequence email held back by a pathway limit waits, unclaimed and still pending.
+	// refused_at is set for a refusal (not a limit hold): the first one is kept.
+	DeferQueuedEmail(ctx context.Context, arg DeferQueuedEmailParams) error
 	DeleteAuthTokensByUser(ctx context.Context, arg DeleteAuthTokensByUserParams) error
 	DeleteBackup(ctx context.Context, id string) error
 	DeleteBlockedDomain(ctx context.Context, arg DeleteBlockedDomainParams) error
 	DeleteBlockedDomainByID(ctx context.Context, arg DeleteBlockedDomainByIDParams) error
+	DeleteBrandMaterial(ctx context.Context, arg DeleteBrandMaterialParams) (int64, error)
 	DeleteCampaign(ctx context.Context, arg DeleteCampaignParams) error
 	DeleteContact(ctx context.Context, id string) error
 	DeleteCustomField(ctx context.Context, id string) error
 	DeleteCustomFieldValue(ctx context.Context, arg DeleteCustomFieldValueParams) error
 	DeleteCustomFieldValuesBySubscriber(ctx context.Context, subscriberID string) error
 	DeleteCustomFieldsByList(ctx context.Context, listID int64) error
+	DeleteDoNotContactList(ctx context.Context, arg DeleteDoNotContactListParams) (int64, error)
 	DeleteDomainIdentity(ctx context.Context, id string) error
 	DeleteDomainIdentityByOrg(ctx context.Context, arg DeleteDomainIdentityByOrgParams) error
+	DeleteDomainSendCounts(ctx context.Context, arg DeleteDomainSendCountsParams) error
 	DeleteEmailBounce(ctx context.Context, email string) error
 	DeleteEmailComplaint(ctx context.Context, email string) error
 	DeleteEmailDesign(ctx context.Context, arg DeleteEmailDesignParams) error
@@ -158,33 +272,62 @@ type Querier interface {
 	DeleteEntryRule(ctx context.Context, id string) error
 	DeleteEntryRulesBySequence(ctx context.Context, sequenceID string) error
 	DeleteExpiredAuthTokens(ctx context.Context) error
+	DeleteExpiredMCPOAuthRequests(ctx context.Context) error
+	// Finished deliveries older than the cutoff go, with their tries.
+	DeleteFinishedWebhookDeliveries(ctx context.Context, before string) error
 	DeleteFromSuppressionList(ctx context.Context, arg DeleteFromSuppressionListParams) error
 	DeleteImportJob(ctx context.Context, arg DeleteImportJobParams) error
-	DeleteInactiveContacts90Days(ctx context.Context, orgID sql.NullString) (int64, error)
+	DeleteInactiveContacts(ctx context.Context, arg DeleteInactiveContactsParams) (int64, error)
 	DeleteMCPAPIKey(ctx context.Context, id string) error
+	DeleteMCPOAuthRequest(ctx context.Context, id string) (int64, error)
 	DeleteMCPSession(ctx context.Context, sessionID string) error
+	DeleteMailboxConnection(ctx context.Context, arg DeleteMailboxConnectionParams) (int64, error)
 	DeleteOldBackups(ctx context.Context, daysAgo sql.NullString) error
 	// Delete a rule
 	DeleteOrgRule(ctx context.Context, arg DeleteOrgRuleParams) error
 	DeleteOrganization(ctx context.Context, id string) error
+	// A new invitation replaces any earlier one for the same person and brand.
+	DeletePendingOrgInvitations(ctx context.Context, arg DeletePendingOrgInvitationsParams) error
 	DeletePlatformSetting(ctx context.Context, key string) error
 	// Delete a rule template
 	DeleteRuleTemplate(ctx context.Context, id string) error
+	DeleteSendingPathway(ctx context.Context, arg DeleteSendingPathwayParams) (int64, error)
 	DeleteSequence(ctx context.Context, id string) error
+	DeleteSignInCode(ctx context.Context, id string) (int64, error)
 	DeleteSuppressionByID(ctx context.Context, arg DeleteSuppressionByIDParams) error
 	DeleteTemplate(ctx context.Context, id string) error
 	DeleteTransactionalEmail(ctx context.Context, arg DeleteTransactionalEmailParams) error
 	DeleteUnconfirmedContactsOlderThan(ctx context.Context, arg DeleteUnconfirmedContactsOlderThanParams) (int64, error)
-	DeleteUser(ctx context.Context, id string) error
+	// The last active super admin is never deleted: with none left, nobody runs
+	// the platform and the first-run setup would open to anyone.
+	DeleteUser(ctx context.Context, id string) (int64, error)
 	DeleteWebhook(ctx context.Context, arg DeleteWebhookParams) error
+	EditOutreachEmail(ctx context.Context, arg EditOutreachEmailParams) (int64, error)
+	EnsureSendCount(ctx context.Context, arg EnsureSendCountParams) error
+	// Where the brand already knows this address outside outreach: a list that
+	// isn't an outreach list (any status), transactional mail it was sent, or a
+	// contact the brand had before outreach (on no outreach list).
+	FindCustomer(ctx context.Context, arg FindCustomerParams) (string, error)
+	// A customer (as FindCustomer reads one) at this email domain.
+	FindCustomerAtDomain(ctx context.Context, arg FindCustomerAtDomainParams) (string, error)
+	// The first uploaded entry naming this address or its domain.
+	FindDoNotContact(ctx context.Context, arg FindDoNotContactParams) (FindDoNotContactRow, error)
+	FinishWebhookDeliveryAttempt(ctx context.Context, arg FinishWebhookDeliveryAttemptParams) error
+	// A pool's oldest manual connection: where a domain added by hand goes.
+	FirstManualConnection(ctx context.Context, pathwayID string) (MailboxConnection, error)
+	// The active rules waiting on this trigger and source, for sequences of the
+	// contact's own brand only, highest priority first.
 	GetActiveEntryRuleForTrigger(ctx context.Context, arg GetActiveEntryRuleForTriggerParams) ([]GetActiveEntryRuleForTriggerRow, error)
 	GetActiveSequenceForContact(ctx context.Context, contactID sql.NullString) (GetActiveSequenceForContactRow, error)
-	GetActiveSubscribersForList(ctx context.Context, listID int64) ([]GetActiveSubscribersForListRow, error)
+	// Only a list of the campaign's own brand gives recipients.
+	GetActiveSubscribersForList(ctx context.Context, arg GetActiveSubscribersForListParams) ([]GetActiveSubscribersForListRow, error)
 	// Get all rules for an organization (including disabled), for admin listing
 	GetAllOrgRules(ctx context.Context, orgID string) ([]OrgRule, error)
 	GetAllOrgsContactStats(ctx context.Context) ([]GetAllOrgsContactStatsRow, error)
 	GetAllOrgsEmailStats30Days(ctx context.Context) ([]GetAllOrgsEmailStats30DaysRow, error)
 	GetAllOrgsListCounts(ctx context.Context) ([]GetAllOrgsListCountsRow, error)
+	// A domain belongs to one brand and one purpose.
+	GetAnyDomainIdentity(ctx context.Context, lower string) (DomainIdentity, error)
 	GetAuthTokenByToken(ctx context.Context, token string) (AuthToken, error)
 	// Get recent automation log entries for an organization
 	GetAutomationLog(ctx context.Context, arg GetAutomationLogParams) ([]AutomationLog, error)
@@ -198,13 +341,26 @@ type Querier interface {
 	GetBackupsByType(ctx context.Context, arg GetBackupsByTypeParams) ([]BackupHistory, error)
 	GetBackupsInProgress(ctx context.Context) ([]BackupHistory, error)
 	GetBlockedDomain(ctx context.Context, arg GetBlockedDomainParams) (BlockedDomain, error)
+	// What a brand's newsletter email did in a date range: campaign sends,
+	// queued sequence email and transactional sends, with opens and clicks,
+	// and the brand's contacts who bounced, complained or unsubscribed.
+	// Outreach is left out: its queued email (kind 'outreach'), the bounces and
+	// complaints it records (subtype and type 'outreach') and its lists' opt-outs
+	// (lists of kind 'outreach') are Outbound's numbers. Dates are UTC
+	// 'YYYY-MM-DD HH:MM:SS', as stored.
+	GetBrandEmailStats(ctx context.Context, arg GetBrandEmailStatsParams) (GetBrandEmailStatsRow, error)
+	GetBrandMaterial(ctx context.Context, arg GetBrandMaterialParams) (BrandMaterial, error)
+	// ---- the brand profile --------------------------------------------------------------
+	GetBrandProfile(ctx context.Context, orgID string) (BrandProfile, error)
 	GetCampaign(ctx context.Context, arg GetCampaignParams) (EmailCampaign, error)
 	// Campaign Scheduler Queries
 	GetCampaignByID(ctx context.Context, id string) (EmailCampaign, error)
 	GetCampaignLinkStats(ctx context.Context, campaignID string) ([]GetCampaignLinkStatsRow, error)
 	GetCampaignSend(ctx context.Context, id string) (CampaignSend, error)
 	GetCampaignSendByTracking(ctx context.Context, trackingToken sql.NullString) (CampaignSend, error)
+	// The send with all CampaignMessage needs to build it, design included.
 	GetCampaignSendByTrackingToken(ctx context.Context, token sql.NullString) (GetCampaignSendByTrackingTokenRow, error)
+	GetCampaignSendEvent(ctx context.Context, id string) (GetCampaignSendEventRow, error)
 	GetConfirmationTemplate(ctx context.Context, sequenceID sql.NullString) (GetConfirmationTemplateRow, error)
 	GetContact(ctx context.Context, id string) (Contact, error)
 	GetContactByEmail(ctx context.Context, email string) (Contact, error)
@@ -254,16 +410,18 @@ type Querier interface {
 	GetEmailListByPublicID(ctx context.Context, publicID string) (EmailList, error)
 	GetEmailQueueByTrackingToken(ctx context.Context, token sql.NullString) (GetEmailQueueByTrackingTokenRow, error)
 	GetEmailQueueForContact(ctx context.Context, contactID sql.NullString) ([]GetEmailQueueForContactRow, error)
+	GetEmailReply(ctx context.Context, arg GetEmailReplyParams) (EmailReply, error)
 	GetEmailStatsForSequence(ctx context.Context, sequenceID sql.NullString) (GetEmailStatsForSequenceRow, error)
 	GetEmailStatsForTemplate(ctx context.Context, templateID sql.NullString) (GetEmailStatsForTemplateRow, error)
-	GetEmailStatsInDateRange(ctx context.Context, arg GetEmailStatsInDateRangeParams) (GetEmailStatsInDateRangeRow, error)
 	// Get enabled rules for a specific entity (e.g., email_list, product)
 	GetEntityRules(ctx context.Context, arg GetEntityRulesParams) ([]OrgRule, error)
 	GetEntryRule(ctx context.Context, id string) (SequenceEntryRule, error)
-	// Retry Worker Queries
-	GetFailedCampaignSendsForRetry(ctx context.Context, limitCount int64) ([]GetFailedCampaignSendsForRetryRow, error)
+	GetEntryRuleOrgID(ctx context.Context, id string) (string, error)
+	GetGDPRDeletion(ctx context.Context, arg GetGDPRDeletionParams) (GdprDeletion, error)
 	GetImportJob(ctx context.Context, arg GetImportJobParams) (ImportJob, error)
 	GetLatestBackup(ctx context.Context) (BackupHistory, error)
+	// The brand this person chose most recently, in any session.
+	GetLatestMCPSessionBrandByUser(ctx context.Context, userID string) (sql.NullString, error)
 	GetListByIDForPublicPage(ctx context.Context, id int64) (GetListByIDForPublicPageRow, error)
 	GetListByPublicIDForPublicPage(ctx context.Context, publicID string) (GetListByPublicIDForPublicPageRow, error)
 	// Public Pages Queries
@@ -277,16 +435,24 @@ type Querier interface {
 	GetMCPAPIKeyByPrefix(ctx context.Context, keyPrefix string) ([]McpApiKey, error)
 	GetMCPOAuthClientByClientID(ctx context.Context, clientID string) (McpOauthClient, error)
 	GetMCPOAuthCodeByHash(ctx context.Context, codeHash string) (GetMCPOAuthCodeByHashRow, error)
+	GetMCPOAuthRequest(ctx context.Context, requestHash string) (McpOauthRequest, error)
 	GetMCPOAuthTokenByAccessHash(ctx context.Context, accessTokenHash string) (GetMCPOAuthTokenByAccessHashRow, error)
 	GetMCPOAuthTokenByRefreshHash(ctx context.Context, refreshTokenHash sql.NullString) (GetMCPOAuthTokenByRefreshHashRow, error)
 	GetMCPSession(ctx context.Context, sessionID string) (McpSession, error)
-	// Fallback: get most recent org selection for a user (when session ID changes)
-	GetMCPSessionByUser(ctx context.Context, userID string) (McpSession, error)
+	GetMailbox(ctx context.Context, arg GetMailboxParams) (Mailbox, error)
+	GetMailboxByEmail(ctx context.Context, email string) (Mailbox, error)
+	GetMailboxConnection(ctx context.Context, arg GetMailboxConnectionParams) (MailboxConnection, error)
+	// The limits of a mailbox's connection; each NULL uses its pool's.
+	GetMailboxConnectionLimits(ctx context.Context, id string) (GetMailboxConnectionLimitsRow, error)
+	// The mailbox pool a mailbox belongs to: its domain's pathway.
+	GetMailboxPathway(ctx context.Context, id string) (SendingPathway, error)
+	GetMailboxServiceQuote(ctx context.Context, arg GetMailboxServiceQuoteParams) (MailboxServiceQuote, error)
 	GetNetworkInstanceByKeyHash(ctx context.Context, keyHash string) (NetworkInstance, error)
 	GetNetworkSignals(ctx context.Context, hashes []string) ([]GetNetworkSignalsRow, error)
 	GetNextTemplate(ctx context.Context, arg GetNextTemplateParams) (GetNextTemplateRow, error)
 	GetOrgEmailConfig(ctx context.Context, id string) (GetOrgEmailConfigRow, error)
 	GetOrgEmailSettings(ctx context.Context, id string) (GetOrgEmailSettingsRow, error)
+	GetOrgInvitationByToken(ctx context.Context, token string) (GetOrgInvitationByTokenRow, error)
 	// Get a single rule by ID
 	GetOrgRuleById(ctx context.Context, arg GetOrgRuleByIdParams) (OrgRule, error)
 	// =====================================================
@@ -298,17 +464,38 @@ type Querier interface {
 	GetOrgRulesByCategory(ctx context.Context, arg GetOrgRulesByCategoryParams) ([]OrgRule, error)
 	// Get rules with optional category and enabled filters
 	GetOrgRulesFiltered(ctx context.Context, arg GetOrgRulesFilteredParams) ([]OrgRule, error)
+	// The person's role in one brand. No row means they don't belong to it.
+	GetOrgUserRole(ctx context.Context, arg GetOrgUserRoleParams) (string, error)
 	GetOrganizationByAPIKey(ctx context.Context, apiKey string) (Organization, error)
 	GetOrganizationByID(ctx context.Context, id string) (Organization, error)
 	GetOrganizationBySlug(ctx context.Context, slug string) (Organization, error)
 	GetOrganizationUsers(ctx context.Context, orgID string) ([]GetOrganizationUsersRow, error)
+	GetOutreachDomain(ctx context.Context, arg GetOutreachDomainParams) (DomainIdentity, error)
+	// One outreach email of a brand, with its person and sequence.
+	GetOutreachEmail(ctx context.Context, arg GetOutreachEmailParams) (GetOutreachEmailRow, error)
+	GetOutreachEmailByMessageID(ctx context.Context, messageID sql.NullString) (GetOutreachEmailByMessageIDRow, error)
+	GetOutreachSequence(ctx context.Context, arg GetOutreachSequenceParams) (EmailSequence, error)
+	GetOutreachSequenceBySlug(ctx context.Context, arg GetOutreachSequenceBySlugParams) (EmailSequence, error)
+	// The one pathway carrying a kind of mail for a brand.
+	GetPathwayForKind(ctx context.Context, arg GetPathwayForKindParams) (SendingPathway, error)
 	GetPendingAuthToken(ctx context.Context, arg GetPendingAuthTokenParams) (AuthToken, error)
-	GetPendingCampaignSends(ctx context.Context, limitCount int64) ([]GetPendingCampaignSendsRow, error)
-	GetPendingEmails(ctx context.Context, arg GetPendingEmailsParams) ([]GetPendingEmailsRow, error)
+	// Returns the sends claimed with claim_token, with the campaign's design.
+	GetPendingCampaignSends(ctx context.Context, claimToken sql.NullString) ([]GetPendingCampaignSendsRow, error)
+	// Returns the sequence emails claimed with claim_token.
+	GetPendingEmails(ctx context.Context, claimToken sql.NullString) ([]GetPendingEmailsRow, error)
 	GetPlatformSetting(ctx context.Context, key string) (PlatformSetting, error)
 	GetPlatformSettingValue(ctx context.Context, key string) (GetPlatformSettingValueRow, error)
 	GetPlatformSettingsByCategory(ctx context.Context, category string) ([]PlatformSetting, error)
 	GetPlatformSettingsValues(ctx context.Context, category string) ([]GetPlatformSettingsValuesRow, error)
+	// A person's subscription on the outreach list they joined first, to copy
+	// into another segment.
+	GetProspectOutreachSubscription(ctx context.Context, arg GetProspectOutreachSubscriptionParams) (ListSubscriber, error)
+	// Who and what an email was, for the events published when it is sent,
+	// opened or clicked. One query per table that records a send.
+	GetQueuedEmailEvent(ctx context.Context, id string) (GetQueuedEmailEventRow, error)
+	GetQueuedEmailOrgID(ctx context.Context, id string) (string, error)
+	// Mail sent with the brand's API key (the SDK and SMTP) in the last 7 days.
+	GetRecentAPIKeySends(ctx context.Context, orgID string) (GetRecentAPIKeySendsRow, error)
 	// Get a single rule template by ID
 	GetRuleTemplateById(ctx context.Context, id string) (RuleTemplate, error)
 	// =====================================================
@@ -320,25 +507,38 @@ type Querier interface {
 	GetRuleTemplatesByCategory(ctx context.Context, category string) ([]RuleTemplate, error)
 	// Get rules that need revalidation (hash doesn't match content)
 	GetRulesWithStaleValidation(ctx context.Context, orgID string) ([]OrgRule, error)
+	// datetime() normalizes ISO 8601 values ("2026-11-08T09:00:00Z"), which
+	// would otherwise compare as later than datetime('now') all day.
 	GetScheduledCampaigns(ctx context.Context) ([]EmailCampaign, error)
+	GetSendingPathway(ctx context.Context, arg GetSendingPathwayParams) (SendingPathway, error)
 	GetSequenceByID(ctx context.Context, id string) (GetSequenceByIDRow, error)
 	GetSequenceByListAndSlug(ctx context.Context, arg GetSequenceByListAndSlugParams) (GetSequenceByListAndSlugRow, error)
 	GetSequenceByListAndTrigger(ctx context.Context, arg GetSequenceByListAndTriggerParams) (GetSequenceByListAndTriggerRow, error)
 	// SDK Sequence queries
 	GetSequenceByOrgAndSlug(ctx context.Context, arg GetSequenceByOrgAndSlugParams) (GetSequenceByOrgAndSlugRow, error)
+	GetSequenceOptions(ctx context.Context, id string) (EmailSequence, error)
+	// Which brand a record belongs to, for records that don't carry it directly
+	// (or don't always). The access check uses the answer.
+	GetSequenceOrgID(ctx context.Context, id string) (string, error)
+	GetSequenceStateFull(ctx context.Context, arg GetSequenceStateFullParams) (ContactSequenceState, error)
 	GetSequenceStats(ctx context.Context, sequenceID sql.NullString) (GetSequenceStatsRow, error)
+	GetSignInCodeByTokenHash(ctx context.Context, tokenHash string) (SignInCode, error)
 	GetSubscriberCampaignActivity(ctx context.Context, contactID string) ([]GetSubscriberCampaignActivityRow, error)
 	// Returns field_key -> value pairs for use in email merge tags
 	GetSubscriberCustomFieldsForMerge(ctx context.Context, subscriberID string) ([]GetSubscriberCustomFieldsForMergeRow, error)
 	GetSubscriberSequenceEnrollments(ctx context.Context, contactID sql.NullString) ([]GetSubscriberSequenceEnrollmentsRow, error)
 	GetSuppressedEmail(ctx context.Context, arg GetSuppressedEmailParams) (SuppressionList, error)
 	GetTemplateByID(ctx context.Context, id string) (GetTemplateByIDRow, error)
+	GetTemplateOrgID(ctx context.Context, id string) (string, error)
 	GetTransactionalEmail(ctx context.Context, arg GetTransactionalEmailParams) (TransactionalEmail, error)
 	GetTransactionalEmailBySlug(ctx context.Context, arg GetTransactionalEmailBySlugParams) (TransactionalEmail, error)
 	GetTransactionalSend(ctx context.Context, id string) (TransactionalSend, error)
 	GetTransactionalSendByTracking(ctx context.Context, trackingToken sql.NullString) (TransactionalSend, error)
+	// sent_subject is the subject the person got; sends from before it was kept
+	// fall back to the template's.
 	GetTransactionalSendByTrackingAndOrg(ctx context.Context, arg GetTransactionalSendByTrackingAndOrgParams) (GetTransactionalSendByTrackingAndOrgRow, error)
 	GetTransactionalSendByTrackingToken(ctx context.Context, token sql.NullString) (GetTransactionalSendByTrackingTokenRow, error)
+	GetTransactionalSendEvent(ctx context.Context, id string) (GetTransactionalSendEventRow, error)
 	GetTransactionalStats(ctx context.Context, templateID string) (GetTransactionalStatsRow, error)
 	GetUserByEmail(ctx context.Context, email string) (GetUserByEmailRow, error)
 	GetUserByID(ctx context.Context, id string) (GetUserByIDRow, error)
@@ -348,6 +548,7 @@ type Querier interface {
 	GetValidationJob(ctx context.Context, arg GetValidationJobParams) (ValidationJob, error)
 	GetWebhook(ctx context.Context, arg GetWebhookParams) (Webhook, error)
 	GetWebhookByID(ctx context.Context, id string) (Webhook, error)
+	GetWebhookDelivery(ctx context.Context, arg GetWebhookDeliveryParams) (WebhookDelivery, error)
 	GlobalUnsubscribeByOrgAndEmail(ctx context.Context, arg GlobalUnsubscribeByOrgAndEmailParams) error
 	HasContactTag(ctx context.Context, arg HasContactTagParams) (int64, error)
 	// ========== INSTANCE-WIDE SIGNALS (all orgs on this instance) ==========
@@ -355,9 +556,11 @@ type Querier interface {
 	IncrementBlockedDomainAttempts(ctx context.Context, arg IncrementBlockedDomainAttemptsParams) error
 	IncrementCampaignClicked(ctx context.Context, id string) error
 	IncrementCampaignOpened(ctx context.Context, id string) error
-	IncrementCampaignSendRetry(ctx context.Context, id string) error
 	IncrementCampaignSent(ctx context.Context, id string) error
 	IncrementFailedLogins(ctx context.Context, id string) error
+	// Counts one send for a sender on a day, only while it is under its
+	// allowance: one statement, so two senders can't both pass the cap.
+	IncrementSendCount(ctx context.Context, arg IncrementSendCountParams) (int64, error)
 	IncrementSuppressionAttempts(ctx context.Context, arg IncrementSuppressionAttemptsParams) error
 	InsertEmailValidation(ctx context.Context, arg InsertEmailValidationParams) error
 	// ========== VALIDATION ROWS ==========
@@ -374,42 +577,115 @@ type Querier interface {
 	// itself are ignored so a validation verdict never feeds back into the next one.
 	IsEmailGloballySuppressed(ctx context.Context, email string) (int64, error)
 	IsEmailSuppressed(ctx context.Context, arg IsEmailSuppressedParams) (int64, error)
+	// ========== SEND GATE ==========
+	// Every send checks this first: a permanent bounce or a complaint anywhere, or
+	// the brand's own suppression list or blocked domains. Transient bounces do not block.
+	IsSendBlocked(ctx context.Context, arg IsSendBlockedParams) (int64, error)
 	ListActiveAgents(ctx context.Context) ([]ListActiveAgentsRow, error)
 	ListActiveListSubscriberEmails(ctx context.Context, listID int64) ([]string, error)
+	// Every mailbox the sender works, across brands.
+	ListActiveMailboxes(ctx context.Context) ([]Mailbox, error)
+	// The outreach campaigns some people are in now.
+	ListActiveOutreachCampaignsFor(ctx context.Context, arg ListActiveOutreachCampaignsForParams) ([]ListActiveOutreachCampaignsForRow, error)
+	ListActiveOutreachStatesForContact(ctx context.Context, contactID sql.NullString) ([]ContactSequenceState, error)
+	// Every active sequence of a list that this trigger starts, oldest first.
+	ListActiveSequencesByListAndTrigger(ctx context.Context, arg ListActiveSequencesByListAndTriggerParams) ([]ListActiveSequencesByListAndTriggerRow, error)
 	ListAllContactTags(ctx context.Context) ([]ListAllContactTagsRow, error)
+	ListAllMailboxes(ctx context.Context) ([]Mailbox, error)
+	ListAllOutreachDomains(ctx context.Context) ([]DomainIdentity, error)
 	ListAllSequences(ctx context.Context) ([]ListAllSequencesRow, error)
 	ListBackups(ctx context.Context, arg ListBackupsParams) ([]BackupHistory, error)
 	ListBlockedDomains(ctx context.Context, arg ListBlockedDomainsParams) ([]BlockedDomain, error)
+	// A brand's materials, of one kind (empty: any), for one segment (0: any):
+	// a segment's own and the brand-wide ones.
+	ListBrandMaterials(ctx context.Context, arg ListBrandMaterialsParams) ([]BrandMaterial, error)
 	ListCampaignClicks(ctx context.Context, arg ListCampaignClicksParams) ([]ListCampaignClicksRow, error)
+	ListCampaignMaterials(ctx context.Context, sequenceID string) ([]BrandMaterial, error)
 	ListCampaignSends(ctx context.Context, arg ListCampaignSendsParams) ([]ListCampaignSendsRow, error)
 	ListCampaigns(ctx context.Context, arg ListCampaignsParams) ([]EmailCampaign, error)
 	ListCampaignsByStatus(ctx context.Context, arg ListCampaignsByStatusParams) ([]EmailCampaign, error)
+	ListConnectionDomains(ctx context.Context, connectionID sql.NullString) ([]DomainIdentity, error)
+	ListConnectionMailboxes(ctx context.Context, connectionID sql.NullString) ([]Mailbox, error)
 	ListContactSequenceStatesWithDetails(ctx context.Context, arg ListContactSequenceStatesWithDetailsParams) ([]ListContactSequenceStatesWithDetailsRow, error)
 	ListContacts(ctx context.Context, arg ListContactsParams) ([]Contact, error)
 	ListContactsByOrg(ctx context.Context, arg ListContactsByOrgParams) ([]Contact, error)
 	ListCustomFieldValuesBySubscriber(ctx context.Context, subscriberID string) ([]ListCustomFieldValuesBySubscriberRow, error)
+	ListCustomFieldValuesForSubscribers(ctx context.Context, subscriberIds []string) ([]ListCustomFieldValuesForSubscribersRow, error)
 	ListCustomFieldsByList(ctx context.Context, listID int64) ([]CustomField, error)
+	ListDoNotContactLists(ctx context.Context, orgID string) ([]ListDoNotContactListsRow, error)
+	// The people still in a campaign on a domain's mailboxes, per campaign
+	// (paused campaigns too: they resume on the same mailbox).
+	ListDomainActiveEnrollments(ctx context.Context, domainID string) ([]ListDomainActiveEnrollmentsRow, error)
+	// The brand's sending domains (SES). Outreach domains are listed by outbound.
 	ListDomainIdentitiesByOrg(ctx context.Context, orgID string) ([]DomainIdentity, error)
+	// Deliveries due for a try, oldest first, for active webhooks only.
+	ListDueWebhookDeliveries(ctx context.Context, arg ListDueWebhookDeliveriesParams) ([]ListDueWebhookDeliveriesRow, error)
 	ListEmailDesigns(ctx context.Context, orgID string) ([]EmailDesign, error)
 	ListEmailDesignsByCategory(ctx context.Context, arg ListEmailDesignsByCategoryParams) ([]EmailDesign, error)
-	ListEmailLists(ctx context.Context, orgID string) ([]EmailList, error)
+	// A brand's lists of one kind: subscribers (newsletter lists) or outreach
+	// (empty: every list).
+	ListEmailLists(ctx context.Context, arg ListEmailListsParams) ([]EmailList, error)
 	ListEmailQueueByOrg(ctx context.Context, arg ListEmailQueueByOrgParams) ([]ListEmailQueueByOrgRow, error)
+	// Replies with the name of the campaign each answers and its segment
+	// (the campaign's outreach list), handled or not, of one classification
+	// (empty: any; interested is a hot lead).
+	ListEmailReplies(ctx context.Context, arg ListEmailRepliesParams) ([]ListEmailRepliesRow, error)
 	ListEntryRulesByList(ctx context.Context, sourceID string) ([]ListEntryRulesByListRow, error)
 	ListEntryRulesBySequence(ctx context.Context, sequenceID string) ([]ListEntryRulesBySequenceRow, error)
 	ListImportJobs(ctx context.Context, arg ListImportJobsParams) ([]ImportJob, error)
 	ListListSubscribers(ctx context.Context, arg ListListSubscribersParams) ([]ListListSubscribersRow, error)
+	// One page of a list's export, in the order subscribers joined the list,
+	// after the subscriber that ended the page before (empty keys to start).
+	ListListSubscribersForExport(ctx context.Context, arg ListListSubscribersForExportParams) ([]ListListSubscribersForExportRow, error)
 	ListMCPAPIKeysByUser(ctx context.Context, userID string) ([]McpApiKey, error)
 	ListMCPOAuthClients(ctx context.Context) ([]McpOauthClient, error)
+	// The brand's connections, oldest first.
+	ListMailboxConnections(ctx context.Context, orgID string) ([]MailboxConnection, error)
+	ListMailboxes(ctx context.Context, orgID string) ([]Mailbox, error)
 	ListNetworkInstances(ctx context.Context) ([]NetworkInstance, error)
 	ListOrganizations(ctx context.Context) ([]Organization, error)
+	ListOutreachDomains(ctx context.Context, orgID string) ([]DomainIdentity, error)
+	// A brand's outreach emails with one status, oldest first, with the
+	// campaign and step each belongs to.
+	ListOutreachEmails(ctx context.Context, arg ListOutreachEmailsParams) ([]ListOutreachEmailsRow, error)
+	ListOutreachEmailsForSequence(ctx context.Context, sequenceID sql.NullString) ([]ListOutreachEmailsForSequenceRow, error)
+	// ---- leads ----------------------------------------------------------------------------
+	// One row per person per outreach campaign, for the leads export: the
+	// segment, where their sequence stands and their last reply.
+	ListOutreachLeads(ctx context.Context, arg ListOutreachLeadsParams) ([]ListOutreachLeadsRow, error)
+	ListOutreachLists(ctx context.Context, orgID string) ([]EmailList, error)
+	ListOutreachSequences(ctx context.Context, orgID sql.NullString) ([]EmailSequence, error)
+	// The sent emails of one person's outreach sequence, oldest first.
+	ListOutreachThread(ctx context.Context, arg ListOutreachThreadParams) ([]EmailQueue, error)
+	// The brand's own domains: its sending and outreach domains.
+	ListOwnDomains(ctx context.Context, orgID string) ([]string, error)
+	ListPathwayDomains(ctx context.Context, pathwayID sql.NullString) ([]DomainIdentity, error)
+	// Sending domains awaiting SES verification; outreach domains never touch SES.
 	ListPendingDomainIdentities(ctx context.Context) ([]DomainIdentity, error)
 	ListPendingImportJobs(ctx context.Context) ([]ImportJob, error)
+	// A brand's invitations not yet accepted, newest first, with whether each
+	// has expired.
+	ListPendingOrgInvitations(ctx context.Context, orgID string) ([]ListPendingOrgInvitationsRow, error)
 	ListPlatformSettings(ctx context.Context) ([]PlatformSetting, error)
+	ListPoolMailboxes(ctx context.Context, pathwayID sql.NullString) ([]Mailbox, error)
 	ListProcessingValidationJobs(ctx context.Context) ([]ValidationJob, error)
+	// The outreach lists of some people, with their status on each.
+	ListProspectSubscriptions(ctx context.Context, arg ListProspectSubscriptionsParams) ([]ListProspectSubscriptionsRow, error)
+	// One row per person on a brand's outreach lists, newest first, with what
+	// decides whether they can be enrolled: a 'prospect' status (on the list
+	// filtered by, else on any), an active outreach campaign, and suppression
+	// (the check IsSendBlocked makes). total counts every matching person.
+	ListProspects(ctx context.Context, arg ListProspectsParams) ([]ListProspectsRow, error)
 	ListRecentBounces(ctx context.Context, arg ListRecentBouncesParams) ([]EmailBounce, error)
 	ListRecentComplaints(ctx context.Context, arg ListRecentComplaintsParams) ([]EmailComplaint, error)
+	ListSendCountsForDay(ctx context.Context, arg ListSendCountsForDayParams) ([]ListSendCountsForDayRow, error)
+	ListSendingPathways(ctx context.Context, orgID string) ([]SendingPathway, error)
+	ListSequenceSteps(ctx context.Context, sequenceID sql.NullString) ([]EmailTemplate, error)
 	ListSequencesByList(ctx context.Context, listID sql.NullInt64) ([]ListSequencesByListRow, error)
 	ListSequencesByOrg(ctx context.Context, orgID sql.NullString) ([]ListSequencesByOrgRow, error)
+	// Rows left in sending by a crash. Nobody knows whether they went, so they
+	// are marked failed and never sent again.
+	ListStuckOutreach(ctx context.Context, claimedAt sql.NullString) ([]EmailQueue, error)
 	ListSuppressedEmails(ctx context.Context, arg ListSuppressedEmailsParams) ([]SuppressionList, error)
 	ListTemplatesBySequence(ctx context.Context, sequenceID sql.NullString) ([]ListTemplatesBySequenceRow, error)
 	ListTransactionalEmails(ctx context.Context, orgID string) ([]TransactionalEmail, error)
@@ -418,7 +694,13 @@ type Querier interface {
 	ListUsers(ctx context.Context, arg ListUsersParams) ([]ListUsersRow, error)
 	ListValidationJobs(ctx context.Context, arg ListValidationJobsParams) ([]ValidationJob, error)
 	ListValidationResults(ctx context.Context, arg ListValidationResultsParams) ([]EmailValidation, error)
+	// Prospects added but not yet verified, oldest first, across brands.
+	ListVerifyingProspects(ctx context.Context, limitCount int64) ([]ListVerifyingProspectsRow, error)
+	ListWebhookDeliveries(ctx context.Context, arg ListWebhookDeliveriesParams) ([]WebhookDelivery, error)
 	ListWebhookLogs(ctx context.Context, arg ListWebhookLogsParams) ([]WebhookLog, error)
+	// For each webhook of a brand with deliveries waiting: how many, and when
+	// the next try is.
+	ListWebhookRetrySummaries(ctx context.Context, orgID string) ([]ListWebhookRetrySummariesRow, error)
 	ListWebhooks(ctx context.Context, orgID string) ([]Webhook, error)
 	// =====================================================
 	// Automation Log
@@ -428,45 +710,145 @@ type Querier interface {
 	ManuallyVerifyContact(ctx context.Context, id string) error
 	MarkAuthTokenUsed(ctx context.Context, id string) error
 	MarkCampaignSendFailed(ctx context.Context, arg MarkCampaignSendFailedParams) error
-	MarkCampaignSendPermanentlyFailed(ctx context.Context, id string) error
-	MarkCampaignSendSent(ctx context.Context, id string) error
+	// subject is the subject the person got, its merge tags filled.
+	MarkCampaignSendSent(ctx context.Context, arg MarkCampaignSendSentParams) error
 	MarkEmailFailed(ctx context.Context, arg MarkEmailFailedParams) error
-	MarkEmailSent(ctx context.Context, id string) error
+	// subject is the subject the person got, its merge tags filled.
+	MarkEmailSent(ctx context.Context, arg MarkEmailSentParams) error
 	MarkMCPOAuthCodeUsed(ctx context.Context, id string) error
+	MarkOutreachSent(ctx context.Context, arg MarkOutreachSentParams) error
 	MeterNetworkInstance(ctx context.Context, arg MeterNetworkInstanceParams) error
+	MoveConnectionQuotesToBrand(ctx context.Context, arg MoveConnectionQuotesToBrandParams) error
+	MoveDomainMailboxesToBrand(ctx context.Context, arg MoveDomainMailboxesToBrandParams) (int64, error)
+	// A connection moves whole with its domains, its key (encrypted with the
+	// server's key, the same for every brand) and its limits; the limits it
+	// took from its old pool are written on it, so its mailboxes keep them.
+	MoveMailboxConnectionToBrand(ctx context.Context, arg MoveMailboxConnectionToBrandParams) (int64, error)
+	// ---- moving outreach domains to another brand ---------------------------------
+	// A domain moves with everything keyed to it: its row (DNS checks, DKIM,
+	// tracking host), its mailboxes (credentials, warm-up start, own limits,
+	// reading state), their send counts, and its connection when that moves
+	// whole. Sent history, replies, prospects and campaigns stay with the old
+	// brand.
+	MoveOutreachDomainToBrand(ctx context.Context, arg MoveOutreachDomainToBrandParams) (int64, error)
+	// The oldest approved outreach email due on this mailbox, whose person is
+	// still in an active sequence (or which answers a reply).
+	NextOutreachForMailbox(ctx context.Context, arg NextOutreachForMailboxParams) (NextOutreachForMailboxRow, error)
+	OutreachPartners(ctx context.Context, sequenceID sql.NullString) (int64, error)
+	OutreachPeopleEngaged(ctx context.Context, sequenceID sql.NullString) (OutreachPeopleEngagedRow, error)
+	OutreachRepliesByKind(ctx context.Context, sequenceID sql.NullString) ([]OutreachRepliesByKindRow, error)
+	// The step each person answered: the last one sent to them before their reply.
+	OutreachRepliesByStep(ctx context.Context, sequenceID sql.NullString) ([]OutreachRepliesByStepRow, error)
+	OutreachSentByStep(ctx context.Context, sequenceID sql.NullString) ([]OutreachSentByStepRow, error)
+	// ---- results ------------------------------------------------------------------
+	// Reply rate is the main measure; opens and clicks count when the sequence
+	// tracks them. People, not emails: each counts once.
+	OutreachSequenceStates(ctx context.Context, sequenceID sql.NullString) ([]OutreachSequenceStatesRow, error)
 	PauseContactSequence(ctx context.Context, arg PauseContactSequenceParams) error
+	PauseMailboxesOnDomain(ctx context.Context, arg PauseMailboxesOnDomainParams) error
+	PinCampaignMaterial(ctx context.Context, arg PinCampaignMaterialParams) error
 	QueueEmail(ctx context.Context, arg QueueEmailParams) (EmailQueue, error)
 	// Email tracking queries
 	QueueEmailWithTracking(ctx context.Context, arg QueueEmailWithTrackingParams) (EmailQueue, error)
+	// ---- the outreach queue (email_queue rows of kind 'outreach') -----------------
+	QueueOutreachEmail(ctx context.Context, arg QueueOutreachEmailParams) (EmailQueue, error)
+	QueuedEmailRefusedSince(ctx context.Context, id string) (sql.NullString, error)
 	RecordCampaignClick(ctx context.Context, id string) error
 	RecordCampaignOpen(ctx context.Context, id string) error
 	RecordEmailClick(ctx context.Context, id string) error
 	RecordEmailOpen(ctx context.Context, id string) error
 	RecordNetworkEvent(ctx context.Context, arg RecordNetworkEventParams) error
 	RecordNetworkSender(ctx context.Context, arg RecordNetworkSenderParams) error
+	// ---- opens and clicks ---------------------------------------------------------
+	// Recorded by the one tracking endpoint (/api/e/o, /api/e/c) by tracking
+	// token. Mail scanners open links and images within seconds of delivery, so
+	// nothing before counted_after is counted.
+	RecordOutreachClick(ctx context.Context, arg RecordOutreachClickParams) (int64, error)
+	RecordOutreachOpen(ctx context.Context, arg RecordOutreachOpenParams) (int64, error)
 	RecordTransactionalClick(ctx context.Context, id string) error
 	RecordTransactionalOpen(ctx context.Context, id string) error
+	// Recounts a campaign's unique opens, clicks and unsubscribes from its sends,
+	// so the totals never drift from what each recipient did.
+	RefreshCampaignEngagement(ctx context.Context, id string) error
 	RefreshValidationJobProgress(ctx context.Context, id string) error
+	// A counted send that failed gives its place back.
+	RefundSendCount(ctx context.Context, arg RefundSendCountParams) error
 	RegenerateAPIKey(ctx context.Context, arg RegenerateAPIKeyParams) (Organization, error)
+	// Ticking a kind on one pathway takes it off every other pathway of the brand.
+	ReleaseKindsFromOtherPathways(ctx context.Context, arg ReleaseKindsFromOtherPathwaysParams) error
+	// A transient failure: back to pending, tried again later from the same mailbox.
+	ReleaseOutreachEmail(ctx context.Context, arg ReleaseOutreachEmailParams) error
 	RemoveContactTag(ctx context.Context, arg RemoveContactTagParams) error
 	RemoveSubscriberFromList(ctx context.Context, arg RemoveSubscriberFromListParams) error
 	RemoveUserFromOrganization(ctx context.Context, arg RemoveUserFromOrganizationParams) error
+	ReplaceSignInCode(ctx context.Context, arg ReplaceSignInCodeParams) error
 	ResetFailedLogins(ctx context.Context, id string) error
 	ResubscribeContact(ctx context.Context, id string) error
 	ResumeContactSequence(ctx context.Context, arg ResumeContactSequenceParams) error
-	RevokeMCPAPIKey(ctx context.Context, id string) error
+	ResumeMailboxesPausedForDNS(ctx context.Context, domainID string) error
+	// People revoke their own keys.
+	RevokeMCPAPIKey(ctx context.Context, arg RevokeMCPAPIKeyParams) (int64, error)
 	RevokeMCPOAuthToken(ctx context.Context, id string) error
 	RevokeMCPOAuthTokensByUser(ctx context.Context, userID string) error
 	RevokeNetworkInstance(ctx context.Context, id string) (int64, error)
+	// The one way a campaign starts sending: the scheduler picks it up once
+	// scheduled_at has passed. No scheduled_at means now, so a scheduled
+	// campaign can also be sent now.
 	ScheduleCampaign(ctx context.Context, arg ScheduleCampaignParams) (EmailCampaign, error)
 	SetCampaignRecipientsCount(ctx context.Context, arg SetCampaignRecipientsCountParams) error
 	SetContactVerificationToken(ctx context.Context, arg SetContactVerificationTokenParams) error
+	SetDomainConnection(ctx context.Context, arg SetDomainConnectionParams) (int64, error)
+	// Moves a domain to another of the brand's pathways; an outreach domain's
+	// mailboxes go with it (a mailbox belongs to its domain's pool).
+	SetDomainPathway(ctx context.Context, arg SetDomainPathwayParams) (int64, error)
+	SetEmailReplyClassification(ctx context.Context, arg SetEmailReplyClassificationParams) error
+	SetEmailReplyHandled(ctx context.Context, arg SetEmailReplyHandledParams) error
 	SetImportJobErrors(ctx context.Context, arg SetImportJobErrorsParams) error
 	SetImportJobTotalRows(ctx context.Context, arg SetImportJobTotalRowsParams) error
+	// ---- outreach lists, prospects and sequences ----------------------------------
+	SetListKind(ctx context.Context, arg SetListKindParams) error
+	SetMCPOAuthRequestEmail(ctx context.Context, arg SetMCPOAuthRequestEmailParams) (int64, error)
+	SetMailboxDailyLimit(ctx context.Context, arg SetMailboxDailyLimitParams) (int64, error)
+	SetMailboxError(ctx context.Context, arg SetMailboxErrorParams) error
+	SetMailboxIMAPState(ctx context.Context, arg SetMailboxIMAPStateParams) error
+	SetMailboxNextSend(ctx context.Context, arg SetMailboxNextSendParams) error
+	SetMailboxServiceRef(ctx context.Context, arg SetMailboxServiceRefParams) error
+	SetMailboxStatus(ctx context.Context, arg SetMailboxStatusParams) error
+	SetOrganizationDNSToken(ctx context.Context, arg SetOrganizationDNSTokenParams) error
+	// Outbound runs on Outlet's lists, contacts, sequences and email queue.
+	// These are the queries only outreach needs. Times are UTC text,
+	// 'YYYY-MM-DD HH:MM:SS', so they compare in order.
+	// ---- brand settings --------------------------------------------------------
+	SetOutboundEnabled(ctx context.Context, arg SetOutboundEnabledParams) error
+	SetOutboundPausedReason(ctx context.Context, arg SetOutboundPausedReasonParams) error
+	SetOutreachDomainCheck(ctx context.Context, arg SetOutreachDomainCheckParams) error
+	SetOutreachDomainTrackingHost(ctx context.Context, arg SetOutreachDomainTrackingHostParams) error
+	SetOutreachSchedule(ctx context.Context, arg SetOutreachScheduleParams) error
+	SetOutreachSequenceOptions(ctx context.Context, arg SetOutreachSequenceOptionsParams) error
+	// ---- pace -----------------------------------------------------------------------------
+	SetPathwayDailyNewProspects(ctx context.Context, arg SetPathwayDailyNewProspectsParams) error
+	SetPathwayKinds(ctx context.Context, arg SetPathwayKindsParams) error
+	// Outbound targeting: segments (outreach lists with a definition), the
+	// brand profile, materials, do-not-contact checks and the leads export.
+	// ---- segments -------------------------------------------------------------------
+	SetSegmentDefinition(ctx context.Context, arg SetSegmentDefinitionParams) error
+	SetSendingPathwayAWSKeys(ctx context.Context, arg SetSendingPathwayAWSKeysParams) error
+	SetSendingPathwaySMTPPassword(ctx context.Context, arg SetSendingPathwaySMTPPasswordParams) error
+	SetSequenceActive(ctx context.Context, arg SetSequenceActiveParams) error
+	SetSequenceStateMailbox(ctx context.Context, arg SetSequenceStateMailboxParams) error
 	SetUserEmailVerified(ctx context.Context, id string) error
+	// A verified prospect becomes 'prospect' (passed) or 'held' (failed).
+	SetVerifiedProspectStatus(ctx context.Context, arg SetVerifiedProspectStatusParams) error
+	SkipOutreachEmail(ctx context.Context, arg SkipOutreachEmailParams) (int64, error)
 	StartValidationJob(ctx context.Context, arg StartValidationJobParams) (int64, error)
+	// Ends a person's sequence: a reply, bounce, opt-out or complaint.
+	StopSequenceState(ctx context.Context, arg StopSequenceStateParams) error
 	SubscribeToList(ctx context.Context, arg SubscribeToListParams) (ListSubscriber, error)
 	SubscribeToListPending(ctx context.Context, arg SubscribeToListPendingParams) (ListSubscriber, error)
+	// The sends counted for a domain's mailboxes in their pool, every day kept.
+	SumDomainSendCounts(ctx context.Context, arg SumDomainSendCountsParams) (int64, error)
+	// A sender's sends on and after a day.
+	SumSendCountsSince(ctx context.Context, arg SumSendCountsSinceParams) (int64, error)
 	// Adds a job's results with the given statuses to the org's suppression list.
 	SuppressValidationJobResults(ctx context.Context, arg SuppressValidationJobResultsParams) (int64, error)
 	// Toggle enabled state of a rule
@@ -478,6 +860,7 @@ type Querier interface {
 	UpdateBackupComplete(ctx context.Context, arg UpdateBackupCompleteParams) (BackupHistory, error)
 	UpdateBackupS3Key(ctx context.Context, arg UpdateBackupS3KeyParams) error
 	UpdateBackupStatus(ctx context.Context, arg UpdateBackupStatusParams) (BackupHistory, error)
+	UpdateBrandMaterial(ctx context.Context, arg UpdateBrandMaterialParams) error
 	UpdateCampaign(ctx context.Context, arg UpdateCampaignParams) (EmailCampaign, error)
 	UpdateCampaignSendStatus(ctx context.Context, arg UpdateCampaignSendStatusParams) error
 	UpdateCampaignStats(ctx context.Context, arg UpdateCampaignStatsParams) error
@@ -490,6 +873,7 @@ type Querier interface {
 	// ========== CONTACTS ==========
 	UpdateContactValidation(ctx context.Context, arg UpdateContactValidationParams) error
 	UpdateCustomField(ctx context.Context, arg UpdateCustomFieldParams) (CustomField, error)
+	UpdateDoNotContactSettings(ctx context.Context, arg UpdateDoNotContactSettingsParams) error
 	UpdateDomainIdentityDNSRecords(ctx context.Context, arg UpdateDomainIdentityDNSRecordsParams) (DomainIdentity, error)
 	UpdateDomainIdentityFull(ctx context.Context, arg UpdateDomainIdentityFullParams) (DomainIdentity, error)
 	UpdateDomainIdentityMailFrom(ctx context.Context, arg UpdateDomainIdentityMailFromParams) (DomainIdentity, error)
@@ -505,6 +889,7 @@ type Querier interface {
 	UpdateListPublicPageSettings(ctx context.Context, arg UpdateListPublicPageSettingsParams) error
 	UpdateMCPAPIKeyLastUsed(ctx context.Context, id string) error
 	UpdateMCPOAuthClient(ctx context.Context, arg UpdateMCPOAuthClientParams) (McpOauthClient, error)
+	UpdateMailboxConnection(ctx context.Context, arg UpdateMailboxConnectionParams) error
 	UpdateOrgAppUrl(ctx context.Context, arg UpdateOrgAppUrlParams) (Organization, error)
 	UpdateOrgEmailSettings(ctx context.Context, arg UpdateOrgEmailSettingsParams) (Organization, error)
 	UpdateOrgMaxContacts(ctx context.Context, arg UpdateOrgMaxContactsParams) (Organization, error)
@@ -512,24 +897,31 @@ type Querier interface {
 	UpdateOrgRule(ctx context.Context, arg UpdateOrgRuleParams) (OrgRule, error)
 	UpdateOrgSettings(ctx context.Context, arg UpdateOrgSettingsParams) error
 	UpdateOrganization(ctx context.Context, arg UpdateOrganizationParams) (Organization, error)
+	UpdateOutboundSettings(ctx context.Context, arg UpdateOutboundSettingsParams) error
 	// Update a rule template
 	UpdateRuleTemplate(ctx context.Context, arg UpdateRuleTemplateParams) (RuleTemplate, error)
 	// Update just the validation fields (after recompiling)
 	UpdateRuleValidation(ctx context.Context, arg UpdateRuleValidationParams) error
 	UpdateSDKContact(ctx context.Context, arg UpdateSDKContactParams) (Contact, error)
+	UpdateSendingPathway(ctx context.Context, arg UpdateSendingPathwayParams) error
 	UpdateSequence(ctx context.Context, arg UpdateSequenceParams) error
 	UpdateTemplate(ctx context.Context, arg UpdateTemplateParams) error
 	UpdateTransactionalEmail(ctx context.Context, arg UpdateTransactionalEmailParams) (TransactionalEmail, error)
 	UpdateTransactionalSendStatus(ctx context.Context, arg UpdateTransactionalSendStatusParams) error
-	UpdateUser(ctx context.Context, arg UpdateUserParams) error
+	// The last active super admin keeps the role and stays active: with none
+	// left, nobody runs the platform and the first-run setup would open to anyone.
+	UpdateUser(ctx context.Context, arg UpdateUserParams) (int64, error)
 	UpdateUserPassword(ctx context.Context, arg UpdateUserPasswordParams) error
 	UpdateWebhook(ctx context.Context, arg UpdateWebhookParams) (Webhook, error)
 	UpdateWebhookDeliveryStats(ctx context.Context, arg UpdateWebhookDeliveryStatsParams) error
+	UpsertBrandProfile(ctx context.Context, arg UpsertBrandProfileParams) (BrandProfile, error)
 	UpsertCustomFieldValue(ctx context.Context, arg UpsertCustomFieldValueParams) (CustomFieldValue, error)
 	// MCP Sessions (for persisting org selection across server restarts)
 	UpsertMCPSession(ctx context.Context, arg UpsertMCPSessionParams) error
 	UpsertPlatformSetting(ctx context.Context, arg UpsertPlatformSettingParams) (PlatformSetting, error)
 	UpsertValidationCache(ctx context.Context, arg UpsertValidationCacheParams) error
+	// Spends a quote once: only an unused, unexpired one.
+	UseMailboxServiceQuote(ctx context.Context, arg UseMailboxServiceQuoteParams) (int64, error)
 	VerifyContact(ctx context.Context, id string) error
 	VerifyContactEmail(ctx context.Context, id string) error
 }

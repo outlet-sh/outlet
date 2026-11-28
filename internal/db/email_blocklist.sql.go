@@ -122,6 +122,21 @@ func (q *Queries) CancelImportJob(ctx context.Context, arg CancelImportJobParams
 	return err
 }
 
+const claimImportJob = `-- name: ClaimImportJob :execrows
+UPDATE import_jobs
+SET status = 'processing', started_at = datetime('now')
+WHERE id = ?1 AND status = 'pending'
+`
+
+// Moves a pending job to processing. Only one import worker wins it.
+func (q *Queries) ClaimImportJob(ctx context.Context, id string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, claimImportJob, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const clearSuppressionList = `-- name: ClearSuppressionList :exec
 DELETE FROM suppression_list WHERE org_id = ?1
 `
@@ -137,40 +152,6 @@ SELECT COUNT(*) FROM blocked_domains WHERE org_id = ?1
 
 func (q *Queries) CountBlockedDomains(ctx context.Context, orgID string) (int64, error) {
 	row := q.db.QueryRowContext(ctx, countBlockedDomains, orgID)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
-const countBouncesInDateRange = `-- name: CountBouncesInDateRange :one
-SELECT COUNT(*) FROM email_bounce
-WHERE created_at >= ?1 AND created_at <= ?2
-`
-
-type CountBouncesInDateRangeParams struct {
-	StartDate sql.NullString `json:"start_date"`
-	EndDate   sql.NullString `json:"end_date"`
-}
-
-func (q *Queries) CountBouncesInDateRange(ctx context.Context, arg CountBouncesInDateRangeParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countBouncesInDateRange, arg.StartDate, arg.EndDate)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
-const countComplaintsInDateRange = `-- name: CountComplaintsInDateRange :one
-SELECT COUNT(*) FROM email_complaint
-WHERE created_at >= ?1 AND created_at <= ?2
-`
-
-type CountComplaintsInDateRangeParams struct {
-	StartDate sql.NullString `json:"start_date"`
-	EndDate   sql.NullString `json:"end_date"`
-}
-
-func (q *Queries) CountComplaintsInDateRange(ctx context.Context, arg CountComplaintsInDateRangeParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countComplaintsInDateRange, arg.StartDate, arg.EndDate)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -223,11 +204,11 @@ const createEmailBounce = `-- name: CreateEmailBounce :one
 
 
 INSERT INTO email_bounce (
-    email, email_lower, bounce_type, bounce_subtype,
+    id, email, email_lower, bounce_type, bounce_subtype,
     diagnostic_code, source_email, message_id, raw_notification, created_at
-) VALUES (?1, LOWER(?2), ?3, ?4, ?5, ?6, ?7, ?8, datetime('now'))
+) VALUES (?1, ?2, LOWER(?3), ?4, ?5, ?6, ?7, ?8, ?9, datetime('now'))
 ON CONFLICT (email_lower) DO UPDATE
-SET bounce_type = EXCLUDED.bounce_type,
+SET bounce_type = CASE WHEN email_bounce.bounce_type = 'Permanent' THEN 'Permanent' ELSE EXCLUDED.bounce_type END,
     bounce_subtype = EXCLUDED.bounce_subtype,
     diagnostic_code = EXCLUDED.diagnostic_code,
     source_email = EXCLUDED.source_email,
@@ -238,6 +219,7 @@ RETURNING id, email, email_lower, bounce_type, bounce_subtype, diagnostic_code, 
 `
 
 type CreateEmailBounceParams struct {
+	ID              string         `json:"id"`
 	Email           string         `json:"email"`
 	EmailForLower   string         `json:"email_for_lower"`
 	BounceType      string         `json:"bounce_type"`
@@ -250,8 +232,10 @@ type CreateEmailBounceParams struct {
 
 // Email blocklist queries for bounce and complaint management
 // ========== BOUNCES ==========
+// A permanent bounce stays permanent; a later transient one must not unblock it
 func (q *Queries) CreateEmailBounce(ctx context.Context, arg CreateEmailBounceParams) (EmailBounce, error) {
 	row := q.db.QueryRowContext(ctx, createEmailBounce,
+		arg.ID,
 		arg.Email,
 		arg.EmailForLower,
 		arg.BounceType,
@@ -280,9 +264,9 @@ func (q *Queries) CreateEmailBounce(ctx context.Context, arg CreateEmailBouncePa
 const createEmailComplaint = `-- name: CreateEmailComplaint :one
 
 INSERT INTO email_complaint (
-    email, email_lower, complaint_type, feedback_id,
+    id, email, email_lower, complaint_type, feedback_id,
     source_email, message_id, raw_notification, created_at
-) VALUES (?1, LOWER(?2), ?3, ?4, ?5, ?6, ?7, datetime('now'))
+) VALUES (?1, ?2, LOWER(?3), ?4, ?5, ?6, ?7, ?8, datetime('now'))
 ON CONFLICT (email_lower) DO UPDATE
 SET complaint_type = EXCLUDED.complaint_type,
     feedback_id = EXCLUDED.feedback_id,
@@ -294,6 +278,7 @@ RETURNING id, email, email_lower, complaint_type, feedback_id, source_email, mes
 `
 
 type CreateEmailComplaintParams struct {
+	ID              string         `json:"id"`
 	Email           string         `json:"email"`
 	EmailForLower   string         `json:"email_for_lower"`
 	ComplaintType   sql.NullString `json:"complaint_type"`
@@ -306,6 +291,7 @@ type CreateEmailComplaintParams struct {
 // ========== COMPLAINTS ==========
 func (q *Queries) CreateEmailComplaint(ctx context.Context, arg CreateEmailComplaintParams) (EmailComplaint, error) {
 	row := q.db.QueryRowContext(ctx, createEmailComplaint,
+		arg.ID,
 		arg.Email,
 		arg.EmailForLower,
 		arg.ComplaintType,
@@ -732,6 +718,32 @@ func (q *Queries) IsEmailSuppressed(ctx context.Context, arg IsEmailSuppressedPa
 	return found, err
 }
 
+const isSendBlocked = `-- name: IsSendBlocked :one
+
+SELECT CAST((
+    (SELECT COUNT(*) FROM email_bounce b WHERE b.email_lower = LOWER(?1) AND b.bounce_type = 'Permanent') +
+    (SELECT COUNT(*) FROM email_complaint c WHERE c.email_lower = LOWER(?1)) +
+    (SELECT COUNT(*) FROM suppression_list sl WHERE sl.org_id = ?2 AND sl.email_lower = LOWER(?1)) +
+    (SELECT COUNT(*) FROM blocked_domains bd WHERE bd.org_id = ?2 AND bd.domain = LOWER(?3))
+) > 0 AS INTEGER) AS blocked
+`
+
+type IsSendBlockedParams struct {
+	Email  string `json:"email"`
+	OrgID  string `json:"org_id"`
+	Domain string `json:"domain"`
+}
+
+// ========== SEND GATE ==========
+// Every send checks this first: a permanent bounce or a complaint anywhere, or
+// the brand's own suppression list or blocked domains. Transient bounces do not block.
+func (q *Queries) IsSendBlocked(ctx context.Context, arg IsSendBlockedParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, isSendBlocked, arg.Email, arg.OrgID, arg.Domain)
+	var blocked int64
+	err := row.Scan(&blocked)
+	return blocked, err
+}
+
 const listBlockedDomains = `-- name: ListBlockedDomains :many
 SELECT id, org_id, domain, reason, block_attempts, created_at, updated_at FROM blocked_domains
 WHERE org_id = ?1
@@ -1074,7 +1086,7 @@ const updateImportJobStatus = `-- name: UpdateImportJobStatus :exec
 UPDATE import_jobs
 SET status = ?1,
     started_at = CASE WHEN ?1 = 'processing' THEN datetime('now') ELSE started_at END,
-    completed_at = CASE WHEN sqlc.arg(status) IN ('completed', 'failed', 'cancelled') THEN datetime('now') ELSE completed_at END
+    completed_at = CASE WHEN ?1 = 'completed' OR ?1 = 'failed' OR ?1 = 'cancelled' THEN datetime('now') ELSE completed_at END
 WHERE id = ?2
 `
 

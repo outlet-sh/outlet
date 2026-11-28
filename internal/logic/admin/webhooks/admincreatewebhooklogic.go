@@ -5,11 +5,11 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 
+	"github.com/outlet-sh/outlet/internal/access"
 	"github.com/outlet-sh/outlet/internal/db"
-	"github.com/outlet-sh/outlet/internal/middleware"
+	"github.com/outlet-sh/outlet/internal/services/webhook"
 	"github.com/outlet-sh/outlet/internal/svc"
 	"github.com/outlet-sh/outlet/internal/types"
 
@@ -32,17 +32,18 @@ func NewAdminCreateWebhookLogic(ctx context.Context, svcCtx *svc.ServiceContext)
 }
 
 func (l *AdminCreateWebhookLogic) AdminCreateWebhook(req *types.RegisterWebhookRequest) (resp *types.RegisterWebhookResponse, err error) {
-	orgID, ok := l.ctx.Value(middleware.OrgIDKey).(string)
-	if !ok {
-		return nil, fmt.Errorf("organization not found in context")
+	orgID, err := access.RequireBrand(l.ctx, l.svcCtx.DB, access.Admin)
+	if err != nil {
+		return nil, err
 	}
 
 	if req.Url == "" {
 		return nil, fmt.Errorf("webhook URL is required")
 	}
 
-	if len(req.Events) == 0 {
-		return nil, fmt.Errorf("at least one event is required")
+	events, err := webhook.EncodeEvents(req.Events)
+	if err != nil {
+		return nil, err
 	}
 
 	// Generate secret if not provided
@@ -56,13 +57,6 @@ func (l *AdminCreateWebhookLogic) AdminCreateWebhook(req *types.RegisterWebhookR
 		secret = hex.EncodeToString(secretBytes)
 	}
 
-	// Encode events as JSON string
-	eventsJSON, err := json.Marshal(req.Events)
-	if err != nil {
-		l.Errorf("Failed to encode events: %v", err)
-		return nil, fmt.Errorf("failed to encode events")
-	}
-
 	activeVal := int64(1)
 	if !req.Active {
 		activeVal = 0
@@ -73,7 +67,7 @@ func (l *AdminCreateWebhookLogic) AdminCreateWebhook(req *types.RegisterWebhookR
 		OrgID:  orgID,
 		Url:    req.Url,
 		Secret: secret,
-		Events: string(eventsJSON),
+		Events: events,
 		Active: sql.NullInt64{Int64: activeVal, Valid: true},
 	})
 	if err != nil {

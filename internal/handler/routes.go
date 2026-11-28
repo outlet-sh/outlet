@@ -5,6 +5,7 @@ package handler
 
 import (
 	"net/http"
+	"time"
 
 	adminapikeys "github.com/outlet-sh/outlet/internal/handler/admin/apikeys"
 	adminauth "github.com/outlet-sh/outlet/internal/handler/admin/auth"
@@ -18,6 +19,8 @@ import (
 	adminimports "github.com/outlet-sh/outlet/internal/handler/admin/imports"
 	adminlists "github.com/outlet-sh/outlet/internal/handler/admin/lists"
 	adminorganizations "github.com/outlet-sh/outlet/internal/handler/admin/organizations"
+	adminoutbound "github.com/outlet-sh/outlet/internal/handler/admin/outbound"
+	adminsending "github.com/outlet-sh/outlet/internal/handler/admin/sending"
 	adminsequences "github.com/outlet-sh/outlet/internal/handler/admin/sequences"
 	adminsettings "github.com/outlet-sh/outlet/internal/handler/admin/settings"
 	adminsubscribers "github.com/outlet-sh/outlet/internal/handler/admin/subscribers"
@@ -32,6 +35,7 @@ import (
 	sdk "github.com/outlet-sh/outlet/internal/handler/sdk"
 	sdkcontacts "github.com/outlet-sh/outlet/internal/handler/sdk/contacts"
 	sdkemails "github.com/outlet-sh/outlet/internal/handler/sdk/emails"
+	sdkoutbound "github.com/outlet-sh/outlet/internal/handler/sdk/outbound"
 	sdksequences "github.com/outlet-sh/outlet/internal/handler/sdk/sequences"
 	sdkstats "github.com/outlet-sh/outlet/internal/handler/sdk/stats"
 	sdktracking "github.com/outlet-sh/outlet/internal/handler/sdk/tracking"
@@ -72,6 +76,12 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 			[]rest.Middleware{serverCtx.Auth},
 			[]rest.Route{
 				{
+					// Accept an invitation to a brand as the signed-in person (the invitation's email must be theirs)
+					Method:  http.MethodPost,
+					Path:    "/auth/accept-invitation",
+					Handler: adminauth.AcceptInvitationHandler(serverCtx),
+				},
+				{
 					Method:  http.MethodPost,
 					Path:    "/auth/logout",
 					Handler: adminauth.LogoutHandler(serverCtx),
@@ -109,11 +119,6 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Method:  http.MethodDelete,
 					Path:    "/:id",
 					Handler: adminbackup.DeleteBackupHandler(serverCtx),
-				},
-				{
-					Method:  http.MethodGet,
-					Path:    "/:id/download",
-					Handler: adminbackup.DownloadBackupHandler(serverCtx),
 				},
 				{
 					Method:  http.MethodGet,
@@ -227,6 +232,12 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Method:  http.MethodGet,
 					Path:    "/campaigns/:id/stats",
 					Handler: admincampaigns.GetCampaignStatsHandler(serverCtx),
+				},
+				{
+					// Send a test of a campaign to one address, built as a real send is (design, merge tags, unsubscribe link)
+					Method:  http.MethodPost,
+					Path:    "/campaigns/test",
+					Handler: admincampaigns.SendCampaignTestHandler(serverCtx),
 				},
 			}...,
 		),
@@ -398,6 +409,21 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 			[]rest.Middleware{serverCtx.Auth},
 			[]rest.Route{
 				{
+					Method:  http.MethodPost,
+					Path:    "/lists/:id/import",
+					Handler: adminimports.ImportListSubscribersHandler(serverCtx),
+				},
+			}...,
+		),
+		rest.WithPrefix("/api/admin"),
+		rest.WithMaxBytes(52428800),
+	)
+
+	server.AddRoutes(
+		rest.WithMiddlewares(
+			[]rest.Middleware{serverCtx.Auth},
+			[]rest.Route{
+				{
 					Method:  http.MethodGet,
 					Path:    "/email-stats",
 					Handler: adminlists.GetEmailDashboardStatsHandler(serverCtx),
@@ -441,6 +467,11 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Method:  http.MethodGet,
 					Path:    "/lists/:id/subscribers",
 					Handler: adminlists.ListListSubscribersHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/lists/:id/subscribers",
+					Handler: adminlists.AddListSubscriberHandler(serverCtx),
 				},
 				{
 					Method:  http.MethodDelete,
@@ -527,6 +558,18 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Handler: adminorganizations.UpdateOrgEmailSettingsHandler(serverCtx),
 				},
 				{
+					// Invite a person to a brand. Outlet is invite-only: the invitation decides the brand and role.
+					Method:  http.MethodPost,
+					Path:    "/organizations/:id/invitations",
+					Handler: adminorganizations.CreateInvitationHandler(serverCtx),
+				},
+				{
+					// A brand's people: its members with their roles, and invitations not yet accepted with when they expire (brand admins)
+					Method:  http.MethodGet,
+					Path:    "/organizations/:id/people",
+					Handler: adminorganizations.ListOrgPeopleHandler(serverCtx),
+				},
+				{
 					Method:  http.MethodPost,
 					Path:    "/organizations/:id/regenerate-key",
 					Handler: adminorganizations.RegenerateOrgApiKeyHandler(serverCtx),
@@ -535,6 +578,308 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Method:  http.MethodGet,
 					Path:    "/organizations/slug/:slug",
 					Handler: adminorganizations.GetOrganizationBySlugHandler(serverCtx),
+				},
+			}...,
+		),
+		rest.WithPrefix("/api/admin"),
+	)
+
+	server.AddRoutes(
+		rest.WithMiddlewares(
+			[]rest.Middleware{serverCtx.Auth},
+			[]rest.Route{
+				{
+					Method:  http.MethodGet,
+					Path:    "/outbound",
+					Handler: adminoutbound.GetOutboundOverviewHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/outbound/campaigns",
+					Handler: adminoutbound.CreateOutboundCampaignHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodGet,
+					Path:    "/outbound/campaigns/:id",
+					Handler: adminoutbound.GetOutboundCampaignHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPut,
+					Path:    "/outbound/dns-token",
+					Handler: adminoutbound.SetOutboundDNSTokenHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodGet,
+					Path:    "/outbound/do-not-contact",
+					Handler: adminoutbound.GetOutboundDoNotContactHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/outbound/do-not-contact",
+					Handler: adminoutbound.AddOutboundDoNotContactHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodDelete,
+					Path:    "/outbound/do-not-contact",
+					Handler: adminoutbound.DeleteOutboundDoNotContactListHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodGet,
+					Path:    "/outbound/do-not-contact/check",
+					Handler: adminoutbound.CheckOutboundDoNotContactHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPut,
+					Path:    "/outbound/do-not-contact/settings",
+					Handler: adminoutbound.UpdateOutboundDoNotContactSettingsHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/outbound/domains",
+					Handler: adminoutbound.AddOutboundDomainHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/outbound/domains/:id/check",
+					Handler: adminoutbound.CheckOutboundDomainHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodGet,
+					Path:    "/outbound/drafts",
+					Handler: adminoutbound.ListOutboundDraftsHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPut,
+					Path:    "/outbound/drafts/:id",
+					Handler: adminoutbound.EditOutboundDraftHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/outbound/drafts/review",
+					Handler: adminoutbound.ReviewOutboundDraftsHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPut,
+					Path:    "/outbound/enabled",
+					Handler: adminoutbound.SetOutboundEnabledHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodGet,
+					Path:    "/outbound/explain",
+					Handler: adminoutbound.ExplainOutboundHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/outbound/mailboxes",
+					Handler: adminoutbound.AddOutboundMailboxesHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodGet,
+					Path:    "/outbound/materials",
+					Handler: adminoutbound.ListOutboundMaterialsHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/outbound/materials",
+					Handler: adminoutbound.CreateOutboundMaterialHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPut,
+					Path:    "/outbound/materials/:id",
+					Handler: adminoutbound.UpdateOutboundMaterialHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodDelete,
+					Path:    "/outbound/materials/:id",
+					Handler: adminoutbound.DeleteOutboundMaterialHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodGet,
+					Path:    "/outbound/pace",
+					Handler: adminoutbound.GetOutboundPaceHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPut,
+					Path:    "/outbound/pace",
+					Handler: adminoutbound.SetOutboundPaceHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/outbound/pause",
+					Handler: adminoutbound.PauseOutboundHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodGet,
+					Path:    "/outbound/profile",
+					Handler: adminoutbound.GetOutboundProfileHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPut,
+					Path:    "/outbound/profile",
+					Handler: adminoutbound.UpdateOutboundProfileHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodGet,
+					Path:    "/outbound/prospects",
+					Handler: adminoutbound.ListOutboundProspectsHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/outbound/prospects",
+					Handler: adminoutbound.AddOutboundProspectsHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/outbound/prospects/:id/partner",
+					Handler: adminoutbound.MarkOutboundPartnerHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodGet,
+					Path:    "/outbound/replies",
+					Handler: adminoutbound.ListOutboundRepliesHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/outbound/replies/:id/answer",
+					Handler: adminoutbound.AnswerOutboundReplyHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/outbound/replies/:id/classify",
+					Handler: adminoutbound.ClassifyOutboundReplyHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodGet,
+					Path:    "/outbound/segments",
+					Handler: adminoutbound.ListOutboundSegmentsHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/outbound/segments",
+					Handler: adminoutbound.CreateOutboundSegmentHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPut,
+					Path:    "/outbound/segments/:id",
+					Handler: adminoutbound.UpdateOutboundSegmentHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodDelete,
+					Path:    "/outbound/segments/:id",
+					Handler: adminoutbound.DeleteOutboundSegmentHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/outbound/segments/:id/prospects",
+					Handler: adminoutbound.AddOutboundSegmentProspectsHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPut,
+					Path:    "/outbound/settings",
+					Handler: adminoutbound.UpdateOutboundSettingsHandler(serverCtx),
+				},
+			}...,
+		),
+		rest.WithPrefix("/api/admin"),
+	)
+
+	server.AddRoutes(
+		rest.WithMiddlewares(
+			[]rest.Middleware{serverCtx.Auth},
+			[]rest.Route{
+				{
+					Method:  http.MethodGet,
+					Path:    "/outbound/connections",
+					Handler: adminoutbound.ListMailboxConnectionsHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/outbound/connections",
+					Handler: adminoutbound.AddMailboxConnectionHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPut,
+					Path:    "/outbound/connections/:id",
+					Handler: adminoutbound.UpdateMailboxConnectionHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodDelete,
+					Path:    "/outbound/connections/:id",
+					Handler: adminoutbound.RemoveMailboxConnectionHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/outbound/connections/:id/buy",
+					Handler: adminoutbound.BuyMailboxServiceHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/outbound/connections/:id/domains",
+					Handler: adminoutbound.ConnectMailboxServiceDomainHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodGet,
+					Path:    "/outbound/connections/:id/inventory",
+					Handler: adminoutbound.GetMailboxServiceInventoryHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodDelete,
+					Path:    "/outbound/connections/:id/mailboxes/:mailbox_id",
+					Handler: adminoutbound.DeleteMailboxServiceMailboxHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/outbound/connections/:id/quotes",
+					Handler: adminoutbound.QuoteMailboxServiceHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/outbound/connections/:id/sync",
+					Handler: adminoutbound.SyncMailboxServiceHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPut,
+					Path:    "/outbound/domains/:id/connection",
+					Handler: adminoutbound.MoveOutboundDomainConnectionHandler(serverCtx),
+				},
+			}...,
+		),
+		rest.WithPrefix("/api/admin"),
+	)
+
+	server.AddRoutes(
+		rest.WithMiddlewares(
+			[]rest.Middleware{serverCtx.Auth},
+			[]rest.Route{
+				{
+					Method:  http.MethodPut,
+					Path:    "/sending/domains/:id/pathway",
+					Handler: adminsending.MoveSendingDomainHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPut,
+					Path:    "/sending/mailboxes/:id/daily-limit",
+					Handler: adminsending.SetMailboxDailyLimitHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodGet,
+					Path:    "/sending/pathways",
+					Handler: adminsending.ListSendingPathwaysHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/sending/pathways",
+					Handler: adminsending.CreateSendingPathwayHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPut,
+					Path:    "/sending/pathways/:id",
+					Handler: adminsending.UpdateSendingPathwayHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodDelete,
+					Path:    "/sending/pathways/:id",
+					Handler: adminsending.DeleteSendingPathwayHandler(serverCtx),
 				},
 			}...,
 		),
@@ -599,6 +944,12 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Method:  http.MethodGet,
 					Path:    "/sequences/:id/stats",
 					Handler: adminsequences.GetSequenceStatsHandler(serverCtx),
+				},
+				{
+					// Enroll a contact of the brand in one of its sequences, as the signed-in member (the same enrollment as the SDK route)
+					Method:  http.MethodPost,
+					Path:    "/sequences/enroll",
+					Handler: adminsequences.AdminEnrollInSequenceHandler(serverCtx),
 				},
 				{
 					Method:  http.MethodPost,
@@ -741,6 +1092,12 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Path:    "/transactional-emails/:id/stats",
 					Handler: admintransactional.GetTransactionalEmailStatsHandler(serverCtx),
 				},
+				{
+					// Send a test transactional email as the signed-in member, through the same send as the SDK route
+					Method:  http.MethodPost,
+					Path:    "/transactional-emails/test",
+					Handler: admintransactional.SendTransactionalTestHandler(serverCtx),
+				},
 			}...,
 		),
 		rest.WithPrefix("/api/admin"),
@@ -789,6 +1146,16 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Path:    "/check",
 					Handler: adminvalidation.AdminValidateEmailHandler(serverCtx),
 				},
+			}...,
+		),
+		rest.WithPrefix("/api/admin/validation"),
+		rest.WithTimeout(30000*time.Millisecond),
+	)
+
+	server.AddRoutes(
+		rest.WithMiddlewares(
+			[]rest.Middleware{serverCtx.Auth},
+			[]rest.Route{
 				{
 					Method:  http.MethodPost,
 					Path:    "/jobs",
@@ -869,6 +1236,18 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Handler: adminwebhooks.AdminDeleteWebhookHandler(serverCtx),
 				},
 				{
+					// A webhook's deliveries, newest first: status, tries and next retry
+					Method:  http.MethodGet,
+					Path:    "/:id/deliveries",
+					Handler: adminwebhooks.AdminListWebhookDeliveriesHandler(serverCtx),
+				},
+				{
+					// Send a delivery again now, signed the same way
+					Method:  http.MethodPost,
+					Path:    "/:id/deliveries/:delivery_id/resend",
+					Handler: adminwebhooks.AdminResendWebhookDeliveryHandler(serverCtx),
+				},
+				{
 					Method:  http.MethodGet,
 					Path:    "/:id/logs",
 					Handler: adminwebhooks.AdminListWebhookLogsHandler(serverCtx),
@@ -906,7 +1285,7 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Handler: auth.RefreshTokenHandler(serverCtx),
 				},
 				{
-					// User registration
+					// Create an account from an invitation (Outlet is invite-only)
 					Method:  http.MethodPost,
 					Path:    "/auth/register",
 					Handler: auth.RegisterHandler(serverCtx),
@@ -916,6 +1295,18 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Method:  http.MethodPost,
 					Path:    "/auth/reset-password",
 					Handler: auth.ResetPasswordHandler(serverCtx),
+				},
+				{
+					// Email a sign-in link and code (the same answer whether or not the address has an account)
+					Method:  http.MethodPost,
+					Path:    "/auth/sign-in-email",
+					Handler: auth.SendSignInEmailHandler(serverCtx),
+				},
+				{
+					// Sign in with the emailed link's token, or with the email and its code
+					Method:  http.MethodPost,
+					Path:    "/auth/sign-in-email/verify",
+					Handler: auth.SignInWithEmailHandler(serverCtx),
 				},
 				{
 					// Validate invitation token and get user details
@@ -1068,6 +1459,174 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 			[]rest.Middleware{serverCtx.APIKeyAuth},
 			[]rest.Route{
 				{
+					Method:  http.MethodGet,
+					Path:    "/",
+					Handler: sdkoutbound.SdkOutboundOverviewHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/campaigns",
+					Handler: sdkoutbound.SdkCreateOutboundCampaignHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodGet,
+					Path:    "/campaigns/:id",
+					Handler: sdkoutbound.SdkGetOutboundCampaignHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPut,
+					Path:    "/dns-token",
+					Handler: sdkoutbound.SdkSetOutboundDNSTokenHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/domains",
+					Handler: sdkoutbound.SdkAddOutboundDomainHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/domains/:id/check",
+					Handler: sdkoutbound.SdkCheckOutboundDomainHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodGet,
+					Path:    "/drafts",
+					Handler: sdkoutbound.SdkListOutboundDraftsHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPut,
+					Path:    "/drafts/:id",
+					Handler: sdkoutbound.SdkEditOutboundDraftHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/drafts/review",
+					Handler: sdkoutbound.SdkReviewOutboundDraftsHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodGet,
+					Path:    "/explain",
+					Handler: sdkoutbound.SdkExplainOutboundHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/mailboxes",
+					Handler: sdkoutbound.SdkAddOutboundMailboxesHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/pause",
+					Handler: sdkoutbound.SdkPauseOutboundHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodGet,
+					Path:    "/prospects",
+					Handler: sdkoutbound.SdkListOutboundProspectsHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/prospects",
+					Handler: sdkoutbound.SdkAddOutboundProspectsHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/prospects/:id/partner",
+					Handler: sdkoutbound.SdkMarkOutboundPartnerHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodGet,
+					Path:    "/replies",
+					Handler: sdkoutbound.SdkListOutboundRepliesHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/replies/:id/answer",
+					Handler: sdkoutbound.SdkAnswerOutboundReplyHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/replies/:id/classify",
+					Handler: sdkoutbound.SdkClassifyOutboundReplyHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPut,
+					Path:    "/settings",
+					Handler: sdkoutbound.SdkUpdateOutboundSettingsHandler(serverCtx),
+				},
+			}...,
+		),
+		rest.WithPrefix("/sdk/v1/outbound"),
+	)
+
+	server.AddRoutes(
+		rest.WithMiddlewares(
+			[]rest.Middleware{serverCtx.APIKeyAuth},
+			[]rest.Route{
+				{
+					Method:  http.MethodGet,
+					Path:    "/connections",
+					Handler: sdkoutbound.SdkListMailboxConnectionsHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/connections",
+					Handler: sdkoutbound.SdkAddMailboxConnectionHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPut,
+					Path:    "/connections/:id",
+					Handler: sdkoutbound.SdkUpdateMailboxConnectionHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodDelete,
+					Path:    "/connections/:id",
+					Handler: sdkoutbound.SdkRemoveMailboxConnectionHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/connections/:id/buy",
+					Handler: sdkoutbound.SdkBuyMailboxServiceHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/connections/:id/domains",
+					Handler: sdkoutbound.SdkConnectMailboxServiceDomainHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodGet,
+					Path:    "/connections/:id/inventory",
+					Handler: sdkoutbound.SdkGetMailboxServiceInventoryHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodDelete,
+					Path:    "/connections/:id/mailboxes/:mailbox_id",
+					Handler: sdkoutbound.SdkDeleteMailboxServiceMailboxHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/connections/:id/quotes",
+					Handler: sdkoutbound.SdkQuoteMailboxServiceHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/connections/:id/sync",
+					Handler: sdkoutbound.SdkSyncMailboxServiceHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPut,
+					Path:    "/domains/:id/connection",
+					Handler: sdkoutbound.SdkMoveOutboundDomainConnectionHandler(serverCtx),
+				},
+			}...,
+		),
+		rest.WithPrefix("/sdk/v1/outbound"),
+	)
+
+	server.AddRoutes(
+		rest.WithMiddlewares(
+			[]rest.Middleware{serverCtx.APIKeyAuth},
+			[]rest.Route{
+				{
 					Method:  http.MethodPost,
 					Path:    "/enroll",
 					Handler: sdksequences.EnrollInSequenceHandler(serverCtx),
@@ -1159,10 +1718,25 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Path:    "/",
 					Handler: sdkvalidation.ValidateEmailHandler(serverCtx),
 				},
+			}...,
+		),
+		rest.WithPrefix("/sdk/v1/validate"),
+		rest.WithTimeout(30000*time.Millisecond),
+	)
+
+	server.AddRoutes(
+		rest.WithMiddlewares(
+			[]rest.Middleware{serverCtx.APIKeyAuth},
+			[]rest.Route{
 				{
 					Method:  http.MethodPost,
 					Path:    "/batch",
 					Handler: sdkvalidation.ValidateBatchHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodGet,
+					Path:    "/batch/:id",
+					Handler: sdkvalidation.GetValidateBatchHandler(serverCtx),
 				},
 			}...,
 		),

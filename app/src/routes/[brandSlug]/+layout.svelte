@@ -5,8 +5,11 @@
 	import AuthGuard from '$lib/components/admin/AuthGuard.svelte';
 	import { getOrganizationBySlug, listOrganizations, createOrganization, type OrgInfo } from '$lib/api';
 	import { Modal, Input, Button, Alert } from '$lib/components/ui';
+	import HelpLink from '$lib/components/ui/HelpLink.svelte';
 	import { getCurrentUser, logout } from '$lib/auth';
-	import { Search, X, Menu, ChevronDown, Building2, Check, Plus } from 'lucide-svelte';
+	import { Search, X, Menu, ChevronDown, Building2, Check, Plus } from '@lucide/svelte';
+	import { untrack } from 'svelte';
+	import { outbound, refreshOutbound } from '$lib/stores/outbound.svelte';
 
 	interface Props {
 		data: {
@@ -48,6 +51,16 @@
 		$page.url.pathname;
 		mobileMenuOpen = false;
 	});
+
+	// The Outbound badge (and the dashboard's outbound row) load with the
+	// brand and again on each navigation, never on a timer.
+	$effect(() => {
+		$page.url.pathname;
+		const id = org?.id;
+		if (id) untrack(() => refreshOutbound(id));
+	});
+
+	let repliesWaiting = $derived(outbound.overview?.replies_waiting || 0);
 
 	async function loadOrg() {
 		loading = true;
@@ -159,11 +172,11 @@
 		<div class="admin-layout">
 			<!-- Desktop Sidebar -->
 			<div class="admin-sidebar hidden md:block">
-				<Sidebar brandSlug={data.brandSlug} orgName={org?.name} />
+				<Sidebar brandSlug={data.brandSlug} orgName={org?.name} {repliesWaiting} />
 			</div>
 
 			<!-- Mobile Header -->
-			<div class="fixed top-0 left-0 right-0 h-14 px-4 flex items-center justify-between z-40 border-b border-base-200 bg-white md:hidden">
+			<div class="fixed top-0 left-0 right-0 h-14 px-4 flex items-center justify-between z-40 border-b border-base-200 bg-base-100 md:hidden">
 				<button
 					onclick={() => mobileMenuOpen = !mobileMenuOpen}
 					class="p-2 rounded-lg transition-colors text-text-muted hover:bg-base-100"
@@ -184,9 +197,9 @@
 						<ChevronDown class="h-4 w-4 text-text-muted" />
 					</button>
 					{#if showBrandSwitcher}
-						<div class="absolute left-1/2 -translate-x-1/2 top-full mt-2 w-64 rounded-lg shadow-lg py-1 z-50 bg-white border border-base-200">
+						<div class="absolute left-1/2 -translate-x-1/2 top-full mt-2 w-64 rounded-lg shadow-lg py-1 z-50 bg-base-100 border border-base-200">
 							<div class="px-3 py-2 border-b border-border">
-								<p class="text-xs font-medium text-text-muted uppercase tracking-wide">Brands</p>
+								<p class="text-xs font-medium text-text-muted">Brands</p>
 							</div>
 							<div class="max-h-64 overflow-y-auto">
 								{#each allOrgs as brand}
@@ -213,32 +226,35 @@
 						</div>
 					{/if}
 				</div>
-				<div class="user-menu-container relative">
-					<button
-						onclick={(e) => { e.stopPropagation(); showBrandSwitcher = false; showUserMenu = !showUserMenu; }}
-						class="flex items-center gap-2 p-1 rounded-lg transition-colors hover:bg-base-100"
-					>
-						<div class="flex items-center justify-center h-8 w-8 rounded-full text-sm font-medium text-white bg-primary">
-							{(user?.name || user?.email || 'U')[0].toUpperCase()}
-						</div>
-					</button>
-					{#if showUserMenu}
-						<div class="absolute right-0 top-full mt-2 w-56 rounded-lg shadow-lg py-1 z-50 bg-white border border-base-200">
-							<div class="px-4 py-3 border-b border-border">
-								<p class="text-sm font-medium text-text truncate">{user?.email}</p>
+				<div class="flex items-center gap-1">
+					<HelpLink label="" />
+					<div class="user-menu-container relative">
+						<button
+							onclick={(e) => { e.stopPropagation(); showBrandSwitcher = false; showUserMenu = !showUserMenu; }}
+							class="flex items-center gap-2 p-1 rounded-lg transition-colors hover:bg-base-100"
+						>
+							<div class="flex items-center justify-center h-8 w-8 rounded-full text-sm font-medium text-primary-content bg-primary">
+								{(user?.name || user?.email || 'U')[0].toUpperCase()}
 							</div>
-							<a href="/{data.brandSlug}/settings" class="block px-4 py-2 text-sm transition-colors text-base-700 hover:bg-base-100 hover:text-base-900" onclick={() => showUserMenu = false}>
-								Settings
-							</a>
-							<div class="border-t border-border my-1"></div>
-							<button onclick={switchOrg} class="block px-4 py-2 text-sm transition-colors text-base-700 hover:bg-base-100 hover:text-base-900 w-full text-left">
-								Switch Brand
-							</button>
-							<button onclick={handleLogout} class="block px-4 py-2 text-sm transition-colors text-base-700 hover:bg-base-100 hover:text-base-900 w-full text-left">
-								Sign out
-							</button>
-						</div>
-					{/if}
+						</button>
+						{#if showUserMenu}
+							<div class="absolute right-0 top-full mt-2 w-56 rounded-lg shadow-lg py-1 z-50 bg-base-100 border border-base-200">
+								<div class="px-4 py-3 border-b border-border">
+									<p class="text-sm font-medium text-text truncate">{user?.email}</p>
+								</div>
+								<a href="/{data.brandSlug}/settings" class="block px-4 py-2 text-sm transition-colors text-base-700 hover:bg-base-100 hover:text-base-900" onclick={() => showUserMenu = false}>
+									Settings
+								</a>
+								<div class="border-t border-border my-1"></div>
+								<button onclick={switchOrg} class="block px-4 py-2 text-sm transition-colors text-base-700 hover:bg-base-100 hover:text-base-900 w-full text-left">
+									Switch Brand
+								</button>
+								<button onclick={handleLogout} class="block px-4 py-2 text-sm transition-colors text-base-700 hover:bg-base-100 hover:text-base-900 w-full text-left">
+									Sign out
+								</button>
+							</div>
+						{/if}
+					</div>
 				</div>
 			</div>
 
@@ -252,15 +268,16 @@
 					tabindex="-1"
 				></div>
 				<div class="fixed inset-y-0 left-0 z-50 w-[220px] md:hidden">
-					<Sidebar brandSlug={data.brandSlug} orgName={org?.name} />
+					<Sidebar brandSlug={data.brandSlug} orgName={org?.name} {repliesWaiting} />
 				</div>
 			{/if}
 
 			<!-- Main Content -->
 			<div class="admin-main">
 				<!-- Top Bar (Desktop) -->
-				<header class="h-16 px-6 items-center justify-end border-b border-base-200 sticky top-0 z-20 bg-white hidden md:flex">
+				<header class="h-16 px-6 items-center justify-end border-b border-base-200 sticky top-0 z-20 bg-base-100 hidden md:flex">
 					<div class="flex items-center gap-4">
+						<HelpLink />
 						<!-- Brand Switcher -->
 						<div class="brand-switcher relative">
 							<button
@@ -272,9 +289,9 @@
 								<ChevronDown class="h-4 w-4 text-text-muted group-hover:text-text transition-colors" />
 							</button>
 							{#if showBrandSwitcher}
-								<div class="absolute right-0 top-full mt-2 w-64 rounded-lg shadow-lg py-1 z-50 bg-white border border-base-200">
+								<div class="absolute right-0 top-full mt-2 w-64 rounded-lg shadow-lg py-1 z-50 bg-base-100 border border-base-200">
 									<div class="px-3 py-2 border-b border-border">
-										<p class="text-xs font-medium text-text-muted uppercase tracking-wide">Brands</p>
+										<p class="text-xs font-medium text-text-muted">Brands</p>
 									</div>
 									<div class="max-h-64 overflow-y-auto">
 										{#each allOrgs as brand}
@@ -307,13 +324,13 @@
 								onclick={(e) => { e.stopPropagation(); showBrandSwitcher = false; showUserMenu = !showUserMenu; }}
 								class="flex items-center gap-2 p-1 rounded-lg transition-colors hover:bg-base-100"
 							>
-								<div class="flex items-center justify-center h-8 w-8 rounded-full text-sm font-medium text-white bg-primary">
+								<div class="flex items-center justify-center h-8 w-8 rounded-full text-sm font-medium text-primary-content bg-primary">
 									{(user?.name || user?.email || 'U')[0].toUpperCase()}
 								</div>
 								<span class="text-sm text-text-muted hidden lg:block">{user?.email}</span>
 							</button>
 							{#if showUserMenu}
-								<div class="absolute right-0 top-full mt-2 w-56 rounded-lg shadow-lg py-1 z-50 bg-white border border-base-200">
+								<div class="absolute right-0 top-full mt-2 w-56 rounded-lg shadow-lg py-1 z-50 bg-base-100 border border-base-200">
 									<div class="px-4 py-3 border-b border-border">
 										<p class="text-sm font-medium text-text truncate">{user?.email}</p>
 										<p class="text-xs text-text-muted capitalize">{user?.role || 'user'}</p>

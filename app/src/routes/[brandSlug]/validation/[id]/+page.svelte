@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { formatDate } from '$lib/dates';
 	import { page } from '$app/stores';
 	import {
 		getValidationJob,
@@ -23,7 +24,7 @@
 		ValidationBadge,
 		ValidationBar
 	} from '$lib/components/ui';
-	import { ArrowLeft, Download, ShieldBan, XCircle, Users, Upload, Search } from 'lucide-svelte';
+	import { ArrowLeft, Download, ShieldBan, XCircle, Users, Upload, Search } from '@lucide/svelte';
 	import {
 		VALIDATION_STATUSES,
 		DEFAULT_SUPPRESS_STATUSES,
@@ -32,8 +33,7 @@
 		jobStatusVariant,
 		percent,
 		resultsToCSV,
-		downloadFile,
-		formatDate
+		downloadFile
 	} from '$lib/validation';
 
 	let jobId = $derived($page.params.id!);
@@ -247,9 +247,9 @@
 					{:else}
 						<Upload class="h-3.5 w-3.5" /> Upload
 					{/if}
-					· {job.total.toLocaleString()} emails · Created {formatDate(job.created_at)}
+					· {job.total.toLocaleString()} emails · Created {formatDate(job.created_at, 'datetime') || '-'}
 					{#if job.completed_at}
-						· Completed {formatDate(job.completed_at)}
+						· Completed {formatDate(job.completed_at, 'datetime') || '-'}
 					{/if}
 				</p>
 			</div>
@@ -341,7 +341,7 @@
 						: 'This job has no results.'}
 			/>
 		{:else}
-			<div class="data-table overflow-x-auto">
+			<div class="data-table data-table-stack overflow-x-auto">
 				<table class="w-full text-sm">
 					<thead>
 						<tr>
@@ -358,10 +358,10 @@
 							<tr>
 								<td class="font-medium text-text break-all">{r.address}</td>
 								<td><ValidationBadge status={r.status} showSubStatus={false} /></td>
-								<td class="text-text-muted">{subStatusLabel(r.sub_status) || '-'}</td>
-								<td class="text-text-muted">{r.domain || '-'}</td>
-								<td class="text-text-muted">{r.free_email ? 'Yes' : 'No'}</td>
-								<td class="text-text-muted">{r.did_you_mean || '-'}</td>
+								<td class="text-text-muted" data-label="Reason">{subStatusLabel(r.sub_status) || '-'}</td>
+								<td class="text-text-muted" data-label="Domain">{r.domain || '-'}</td>
+								<td class="text-text-muted" data-label="Free">{r.free_email ? 'Yes' : 'No'}</td>
+								<td class="text-text-muted" data-label="Suggestion">{r.did_you_mean || '-'}</td>
 							</tr>
 						{/each}
 					</tbody>

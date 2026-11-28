@@ -19,7 +19,7 @@
 		Clock,
 		AlertTriangle,
 		CheckCircle
-	} from 'lucide-svelte';
+	} from '@lucide/svelte';
 
 	let basePath = $derived(`/${$page.params.brandSlug}`);
 
@@ -28,6 +28,8 @@
 	let noClicksDays = $state(180);
 	let inactiveLoading = $state(false);
 	let inactiveResult = $state<HousekeepingResponse | null>(null);
+	// The windows the preview counted: the delete removes exactly those.
+	let previewedWindows = $state<{ no_opens_days: number; no_clicks_days: number } | null>(null);
 
 	// Unconfirmed cleanup state
 	let unconfirmedDays = $state(30);
@@ -41,34 +43,36 @@
 	let showInactiveConfirm = $state(false);
 	let showUnconfirmedConfirm = $state(false);
 
+	// A changed window makes the preview stale: preview again before deleting.
+	function clearInactivePreview() {
+		inactiveResult = null;
+		previewedWindows = null;
+	}
+
 	async function previewInactive() {
 		inactiveLoading = true;
 		error = '';
-		inactiveResult = null;
+		clearInactivePreview();
+		const windows = { no_opens_days: noOpensDays, no_clicks_days: noClicksDays };
 		try {
-			inactiveResult = await housekeepingInactive({
-				no_opens_days: noOpensDays,
-				no_clicks_days: noClicksDays,
-				dry_run: true
-			});
-		} catch (err: any) {
-			error = err.message || 'Failed to preview inactive contacts';
+			inactiveResult = await housekeepingInactive({ ...windows, dry_run: true });
+			previewedWindows = windows;
+		} catch (err) {
+			error = err instanceof Error ? err.message : 'Failed to preview inactive contacts';
 		} finally {
 			inactiveLoading = false;
 		}
 	}
 
 	async function executeInactive() {
+		if (!previewedWindows) return;
 		inactiveLoading = true;
 		error = '';
 		try {
-			inactiveResult = await housekeepingInactive({
-				no_opens_days: noOpensDays,
-				no_clicks_days: noClicksDays,
-				dry_run: false
-			});
-		} catch (err: any) {
-			error = err.message || 'Failed to delete inactive contacts';
+			inactiveResult = await housekeepingInactive({ ...previewedWindows, dry_run: false });
+			previewedWindows = null;
+		} catch (err) {
+			error = err instanceof Error ? err.message : 'Failed to delete inactive contacts';
 		} finally {
 			inactiveLoading = false;
 		}
@@ -129,13 +133,13 @@
 		<!-- Inactive Contacts -->
 		<Card>
 			<div class="flex items-start gap-4">
-				<div class="p-3 rounded-lg bg-orange-100 text-orange-600">
+				<div class="p-3 rounded-lg bg-warning/10 text-warning">
 					<UserX class="h-6 w-6" />
 				</div>
 				<div class="flex-1">
 					<h2 class="text-lg font-medium text-text">Inactive Contacts</h2>
 					<p class="mt-1 text-sm text-text-muted">
-						Remove contacts who haven't opened or clicked any emails in a long time. This helps improve your deliverability and open rates.
+						Remove subscribers (added, imported or confirmed, and still subscribed) who haven't opened any email in the first window and haven't clicked any in the second: campaigns, sequences, outreach and transactional emails all count. Contacts newer than either window are kept. This helps improve your deliverability and open rates.
 					</p>
 
 					<div class="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -145,6 +149,7 @@
 								id="no-opens"
 								type="number"
 								bind:value={noOpensDays}
+								oninput={clearInactivePreview}
 								min={30}
 								max={365}
 								class="input input-bordered w-full"
@@ -156,6 +161,7 @@
 								id="no-clicks"
 								type="number"
 								bind:value={noClicksDays}
+								oninput={clearInactivePreview}
 								min={30}
 								max={365}
 								class="input input-bordered w-full"
@@ -164,21 +170,21 @@
 					</div>
 
 					{#if inactiveResult}
-						<div class="mt-4 p-4 rounded-lg {inactiveResult.dry_run ? 'bg-yellow-50 border border-yellow-200' : 'bg-green-50 border border-green-200'}">
+						<div class="mt-4 p-4 rounded-lg {inactiveResult.dry_run ? 'bg-warning/10 border border-warning/30' : 'bg-success/10 border border-success/30'}">
 							<div class="flex items-center gap-2">
 								{#if inactiveResult.dry_run}
-									<AlertTriangle class="h-5 w-5 text-yellow-600" />
-									<span class="font-medium text-yellow-800">Preview:</span>
+									<AlertTriangle class="h-5 w-5 text-warning" />
+									<span class="font-medium text-warning">Preview:</span>
 								{:else}
-									<CheckCircle class="h-5 w-5 text-green-600" />
-									<span class="font-medium text-green-800">Completed:</span>
+									<CheckCircle class="h-5 w-5 text-success" />
+									<span class="font-medium text-success">Completed:</span>
 								{/if}
-								<span class="{inactiveResult.dry_run ? 'text-yellow-700' : 'text-green-700'}">
+								<span class="{inactiveResult.dry_run ? 'text-warning' : 'text-success'}">
 									{inactiveResult.message}
 								</span>
 							</div>
 							{#if inactiveResult.dry_run && inactiveResult.affected_count > 0}
-								<p class="mt-2 text-sm text-yellow-700">
+								<p class="mt-2 text-sm text-warning">
 									{inactiveResult.affected_count} contact{inactiveResult.affected_count === 1 ? '' : 's'} will be deleted.
 								</p>
 							{/if}
@@ -219,13 +225,13 @@
 		<!-- Unconfirmed Subscriptions -->
 		<Card>
 			<div class="flex items-start gap-4">
-				<div class="p-3 rounded-lg bg-blue-100 text-blue-600">
+				<div class="p-3 rounded-lg bg-info/10 text-info">
 					<Clock class="h-6 w-6" />
 				</div>
 				<div class="flex-1">
 					<h2 class="text-lg font-medium text-text">Unconfirmed Subscriptions</h2>
 					<p class="mt-1 text-sm text-text-muted">
-						Remove pending subscriptions from contacts who never confirmed their email. This cleans up contacts who signed up but didn't complete double opt-in.
+						Remove contacts who signed up on a double opt-in list and never confirmed, waiting longer than the days below. Anyone on a list as a subscriber, or found for outreach, is kept.
 					</p>
 
 					<div class="mt-4 max-w-xs">
@@ -241,21 +247,21 @@
 					</div>
 
 					{#if unconfirmedResult}
-						<div class="mt-4 p-4 rounded-lg {unconfirmedResult.dry_run ? 'bg-yellow-50 border border-yellow-200' : 'bg-green-50 border border-green-200'}">
+						<div class="mt-4 p-4 rounded-lg {unconfirmedResult.dry_run ? 'bg-warning/10 border border-warning/30' : 'bg-success/10 border border-success/30'}">
 							<div class="flex items-center gap-2">
 								{#if unconfirmedResult.dry_run}
-									<AlertTriangle class="h-5 w-5 text-yellow-600" />
-									<span class="font-medium text-yellow-800">Preview:</span>
+									<AlertTriangle class="h-5 w-5 text-warning" />
+									<span class="font-medium text-warning">Preview:</span>
 								{:else}
-									<CheckCircle class="h-5 w-5 text-green-600" />
-									<span class="font-medium text-green-800">Completed:</span>
+									<CheckCircle class="h-5 w-5 text-success" />
+									<span class="font-medium text-success">Completed:</span>
 								{/if}
-								<span class="{unconfirmedResult.dry_run ? 'text-yellow-700' : 'text-green-700'}">
+								<span class="{unconfirmedResult.dry_run ? 'text-warning' : 'text-success'}">
 									{unconfirmedResult.message}
 								</span>
 							</div>
 							{#if unconfirmedResult.dry_run && unconfirmedResult.affected_count > 0}
-								<p class="mt-2 text-sm text-yellow-700">
+								<p class="mt-2 text-sm text-warning">
 									{unconfirmedResult.affected_count} subscription{unconfirmedResult.affected_count === 1 ? '' : 's'} will be deleted.
 								</p>
 							{/if}

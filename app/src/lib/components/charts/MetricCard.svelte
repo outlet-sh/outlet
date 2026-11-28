@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { TrendingUp, TrendingDown, Minus } from 'lucide-svelte';
+	import { TrendingUp, TrendingDown, Minus } from '@lucide/svelte';
 	import type { MetricData } from './types';
 
 	interface Props {
@@ -98,7 +98,7 @@
 
 	<!-- Description (below value) -->
 	{#if description}
-		<p class="text-xs text-text-muted/70 mt-1">{description}</p>
+		<p class="text-xs text-text-muted mt-1">{description}</p>
 	{/if}
 
 	<!-- Trend -->

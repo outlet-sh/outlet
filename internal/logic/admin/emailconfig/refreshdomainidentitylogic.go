@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 
+	"github.com/outlet-sh/outlet/internal/access"
 	"github.com/outlet-sh/outlet/internal/db"
 	"github.com/outlet-sh/outlet/internal/errorx"
 	"github.com/outlet-sh/outlet/internal/services/email"
@@ -28,6 +29,10 @@ func NewRefreshDomainIdentityLogic(ctx context.Context, svcCtx *svc.ServiceConte
 }
 
 func (l *RefreshDomainIdentityLogic) RefreshDomainIdentity(req *types.RefreshDomainIdentityRequest) (resp *types.DomainIdentityInfo, err error) {
+	if _, err := access.Require(l.ctx, l.svcCtx.DB, req.OrgId, access.Admin); err != nil {
+		return nil, err
+	}
+
 	// Get the domain identity
 	identity, err := l.svcCtx.DB.GetDomainIdentity(l.ctx, req.Id)
 	if err != nil {
@@ -39,18 +44,10 @@ func (l *RefreshDomainIdentityLogic) RefreshDomainIdentity(req *types.RefreshDom
 		return nil, errorx.NewNotFoundError("Domain identity not found")
 	}
 
-	// Get AWS credentials from platform settings
-	region, accessKey, secretKey, err := getAWSCredentials(l.ctx, l.svcCtx)
+	// The AWS account of the domain's pathway
+	region, accessKey, secretKey, err := email.AWSCredentials(l.ctx, l.svcCtx.DB, l.svcCtx.CryptoService, req.OrgId, identity.PathwayID.String)
 	if err != nil {
-		return nil, err
-	}
-
-	// Get email config for org-specific AWS credentials
-	emailConfig, err := email.GetOrgEmailConfig(l.ctx, l.svcCtx.DB, req.OrgId)
-	if err == nil && emailConfig.HasOwnAWSCredentials() {
-		region = emailConfig.AWSRegion
-		accessKey = emailConfig.AWSAccessKey
-		secretKey = emailConfig.AWSSecretKey
+		return nil, errorx.NewBadRequestError("This domain's sending pathway doesn't send through AWS SES, or its AWS credentials aren't set.")
 	}
 
 	// Get the current status from AWS SES

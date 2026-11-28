@@ -1,8 +1,9 @@
 <script lang="ts">
+	import { formatDate } from '$lib/dates';
 	import * as api from '$lib/api';
 	import type { VersionInfo, UpdateCheckResponse } from '$lib/api';
 	import { Button, Card, Alert, LoadingSpinner, Badge } from '$lib/components/ui';
-	import { RefreshCw, Download, CheckCircle, AlertCircle } from 'lucide-svelte';
+	import { RefreshCw, Download, CheckCircle, AlertCircle } from '@lucide/svelte';
 
 	let loading = $state(true);
 	let checking = $state(false);
@@ -86,7 +87,7 @@
 		</Card>
 
 		<Card>
-			<div class="flex items-center justify-between mb-4">
+			<div class="flex flex-wrap items-center justify-between gap-3 mb-4">
 				<h2 class="text-lg font-medium text-text">Update Status</h2>
 				<Button
 					type="secondary"
@@ -111,7 +112,7 @@
 								</p>
 								{#if updateInfo.release_date}
 									<p class="text-sm text-text-muted mt-2">
-										Released: {updateInfo.release_date}
+										Released: {formatDate(updateInfo.release_date)}
 									</p>
 								{/if}
 								{#if updateInfo.changelog}
@@ -129,7 +130,7 @@
 											onclick={() => window.open(updateInfo?.download_url, '_blank')}
 										>
 											<Download class="mr-2 h-4 w-4" />
-											Download Update
+											View Release
 										</Button>
 									</div>
 								{/if}
@@ -141,9 +142,9 @@
 						</div>
 					</div>
 				{:else}
-					<div class="bg-green-500/10 border border-green-500/20 rounded-lg p-4">
+					<div class="bg-success/10 border border-success/20 rounded-lg p-4">
 						<div class="flex items-center gap-3">
-							<CheckCircle class="h-5 w-5 text-green-500" />
+							<CheckCircle class="h-5 w-5 text-success" />
 							<div>
 								<h3 class="font-medium text-text">You're up to date!</h3>
 								<p class="text-sm text-text-muted mt-1">
@@ -175,13 +176,13 @@
 					<h3 class="font-medium text-text mb-2">Docker Update</h3>
 					<p>If running via Docker, pull the latest image:</p>
 					<code class="block bg-bg-secondary rounded p-3 mt-2 font-mono">
-						docker pull ghcr.io/localrivet/outlet:latest
+						docker pull ghcr.io/outlet-sh/outlet:latest
 					</code>
 				</div>
 				<div>
 					<h3 class="font-medium text-text mb-2">Manual Update</h3>
 					<ol class="list-decimal list-inside space-y-1">
-						<li>Download the latest release from <a href="https://github.com/localrivet/outlet/releases" target="_blank" class="text-primary hover:underline">GitHub Releases</a></li>
+						<li>Download the latest release from <a href="https://github.com/outlet-sh/outlet/releases" target="_blank" class="text-primary hover:underline">GitHub Releases</a></li>
 						<li>Stop the current Outlet instance</li>
 						<li>Replace the binary with the new version</li>
 						<li>Start Outlet again</li>

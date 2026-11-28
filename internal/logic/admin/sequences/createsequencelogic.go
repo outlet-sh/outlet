@@ -3,11 +3,11 @@ package sequences
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"strconv"
 
+	"github.com/outlet-sh/outlet/internal/access"
 	"github.com/outlet-sh/outlet/internal/db"
-	"github.com/outlet-sh/outlet/internal/middleware"
+	"github.com/outlet-sh/outlet/internal/services/email"
 	"github.com/outlet-sh/outlet/internal/svc"
 	"github.com/outlet-sh/outlet/internal/types"
 	"github.com/outlet-sh/outlet/internal/utils"
@@ -31,9 +31,9 @@ func NewCreateSequenceLogic(ctx context.Context, svcCtx *svc.ServiceContext) *Cr
 }
 
 func (l *CreateSequenceLogic) CreateSequence(req *types.CreateSequenceRequest) (resp *types.SequenceInfo, err error) {
-	orgID, ok := l.ctx.Value(middleware.OrgIDKey).(string)
-	if !ok {
-		return nil, errors.New("org_id not found in context")
+	orgID, err := access.RequireBrand(l.ctx, l.svcCtx.DB, access.Member)
+	if err != nil {
+		return nil, err
 	}
 
 	sequenceType := req.SequenceType
@@ -43,7 +43,22 @@ func (l *CreateSequenceLogic) CreateSequence(req *types.CreateSequenceRequest) (
 
 	var listIDInt64 int64
 	if req.ListId != "" {
+		if err := access.SameBrand(l.ctx, l.svcCtx.DB, access.List, req.ListId, orgID); err != nil {
+			return nil, err
+		}
 		listIDInt64, _ = strconv.ParseInt(req.ListId, 10, 64)
+		// Only an outreach sequence mails an outreach list.
+		if sequenceType != "outreach" {
+			if err := email.CheckOptInLists(l.ctx, l.svcCtx.DB, []int64{listIDInt64}); err != nil {
+				return nil, err
+			}
+		}
+	}
+
+	// A new sequence starts active unless the request says otherwise.
+	active := int64(1)
+	if req.IsActive != nil && !*req.IsActive {
+		active = 0
 	}
 
 	sequence, err := l.svcCtx.DB.CreateSequence(l.ctx, db.CreateSequenceParams{
@@ -53,7 +68,7 @@ func (l *CreateSequenceLogic) CreateSequence(req *types.CreateSequenceRequest) (
 		Slug:         req.Slug,
 		Name:         req.Name,
 		TriggerEvent: req.TriggerEvent,
-		IsActive:     sql.NullInt64{Int64: 1, Valid: true},
+		IsActive:     sql.NullInt64{Int64: active, Valid: true},
 		SequenceType: sequenceType,
 	})
 	if err != nil {

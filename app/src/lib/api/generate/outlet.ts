@@ -26,6 +26,14 @@ export function revokeMCPAPIKey(params: components.RevokeMCPAPIKeyRequestParams,
 }
 
 /**
+ * @description "Accept an invitation to a brand as the signed-in person (the invitation's email must be theirs)"
+ * @param req
+ */
+export function acceptInvitation(req: components.AcceptInvitationRequest) {
+	return webapi.post<components.Response>(`/api/admin/auth/accept-invitation`, req)
+}
+
+/**
  * @description 
  */
 export function logout() {
@@ -69,14 +77,6 @@ export function getBackup(params: components.GetBackupRequestParams, id: string)
  */
 export function deleteBackup(params: components.DeleteBackupRequestParams, id: string) {
 	return webapi.delete<components.Response>(`/api/admin/backup/${id}`, params)
-}
-
-/**
- * @description 
- * @param params
- */
-export function downloadBackup(params: components.DownloadBackupRequestParams, id: string) {
-	return webapi.get<null>(`/api/admin/backup/${id}/download`, params)
 }
 
 /**
@@ -229,6 +229,14 @@ export function sendCampaignNow(params: components.SendCampaignNowRequestParams,
  */
 export function getCampaignStats(params: components.GetCampaignRequestParams, id: string) {
 	return webapi.get<components.CampaignStatsResponse>(`/api/admin/campaigns/${id}/stats`, params)
+}
+
+/**
+ * @description "Send a test of a campaign to one address, built as a real send is (design, merge tags, unsubscribe link)"
+ * @param req
+ */
+export function sendCampaignTest(req: components.SendCampaignTestRequest) {
+	return webapi.post<components.Response>(`/api/admin/campaigns/test`, req)
 }
 
 /**
@@ -424,6 +432,15 @@ export function cancelImportJob(params: components.CancelImportJobRequestParams,
 /**
  * @description 
  * @param params
+ * @param req
+ */
+export function importListSubscribers(params: components.ImportListSubscribersRequestParams, req: components.ImportListSubscribersRequest, id: string) {
+	return webapi.post<components.ImportJobInfo>(`/api/admin/lists/${id}/import`, params, req)
+}
+
+/**
+ * @description 
+ * @param params
  */
 export function getEmailDashboardStats(params: components.EmailDashboardStatsRequestParams) {
 	return webapi.get<components.EmailDashboardStatsResponse>(`/api/admin/email-stats`, params)
@@ -431,9 +448,10 @@ export function getEmailDashboardStats(params: components.EmailDashboardStatsReq
 
 /**
  * @description 
+ * @param params
  */
-export function listLists() {
-	return webapi.get<components.ListListsResponse>(`/api/admin/lists`)
+export function listLists(params: components.ListListsRequestParams) {
+	return webapi.get<components.ListListsResponse>(`/api/admin/lists`, params)
 }
 
 /**
@@ -491,6 +509,15 @@ export function getListStats(params: components.GetListRequestParams, id: string
  */
 export function listListSubscribers(params: components.ListSubscribersRequestParams, id: string) {
 	return webapi.get<components.ListSubscribersResponse>(`/api/admin/lists/${id}/subscribers`, params)
+}
+
+/**
+ * @description 
+ * @param params
+ * @param req
+ */
+export function addListSubscriber(params: components.AddListSubscriberRequestParams, req: components.AddListSubscriberRequest, id: string) {
+	return webapi.post<components.Response>(`/api/admin/lists/${id}/subscribers`, params, req)
 }
 
 /**
@@ -616,6 +643,23 @@ export function updateOrgEmailSettings(params: components.UpdateOrgEmailSettings
 }
 
 /**
+ * @description "Invite a person to a brand. Outlet is invite-only: the invitation decides the brand and role."
+ * @param params
+ * @param req
+ */
+export function createInvitation(params: components.CreateInvitationRequestParams, req: components.CreateInvitationRequest, id: string) {
+	return webapi.post<components.CreateInvitationResponse>(`/api/admin/organizations/${id}/invitations`, params, req)
+}
+
+/**
+ * @description "A brand's people: its members with their roles, and invitations not yet accepted with when they expire (brand admins)"
+ * @param params
+ */
+export function listOrgPeople(params: components.ListOrgPeopleRequestParams, id: string) {
+	return webapi.get<components.ListOrgPeopleResponse>(`/api/admin/organizations/${id}/people`, params)
+}
+
+/**
  * @description 
  * @param params
  */
@@ -629,6 +673,455 @@ export function regenerateOrgApiKey(params: components.RegenerateApiKeyRequestPa
  */
 export function getOrganizationBySlug(params: components.GetOrgBySlugRequestParams, slug: string) {
 	return webapi.get<components.OrgInfo>(`/api/admin/organizations/slug/${slug}`, params)
+}
+
+/**
+ * @description 
+ */
+export function getOutboundOverview() {
+	return webapi.get<components.OutboundOverview>(`/api/admin/outbound`)
+}
+
+/**
+ * @description 
+ * @param req
+ */
+export function createOutboundCampaign(req: components.OutboundCampaignRequest) {
+	return webapi.post<components.OutboundCampaignResponse>(`/api/admin/outbound/campaigns`, req)
+}
+
+/**
+ * @description 
+ * @param params
+ */
+export function getOutboundCampaign(params: components.OutboundIDRequestParams, id: string) {
+	return webapi.get<components.OutboundCampaignResults>(`/api/admin/outbound/campaigns/${id}`, params)
+}
+
+/**
+ * @description 
+ * @param req
+ */
+export function setOutboundDNSToken(req: components.OutboundDNSTokenRequest) {
+	return webapi.put<components.Response>(`/api/admin/outbound/dns-token`, req)
+}
+
+/**
+ * @description 
+ */
+export function getOutboundDoNotContact() {
+	return webapi.get<components.OutboundDNC>(`/api/admin/outbound/do-not-contact`)
+}
+
+/**
+ * @description 
+ * @param req
+ */
+export function addOutboundDoNotContact(req: components.OutboundDNCAddRequest) {
+	return webapi.post<components.OutboundDNCAddResponse>(`/api/admin/outbound/do-not-contact`, req)
+}
+
+/**
+ * @description 
+ * @param params
+ */
+export function deleteOutboundDoNotContactList(params: components.OutboundDNCDeleteRequestParams) {
+	return webapi.delete<components.Response>(`/api/admin/outbound/do-not-contact`, params)
+}
+
+/**
+ * @description 
+ * @param params
+ */
+export function checkOutboundDoNotContact(params: components.OutboundDNCCheckRequestParams) {
+	return webapi.get<components.OutboundDNCCheck>(`/api/admin/outbound/do-not-contact/check`, params)
+}
+
+/**
+ * @description 
+ * @param req
+ */
+export function updateOutboundDoNotContactSettings(req: components.OutboundDNCSettingsRequest) {
+	return webapi.put<components.OutboundDNCSettings>(`/api/admin/outbound/do-not-contact/settings`, req)
+}
+
+/**
+ * @description 
+ * @param req
+ */
+export function addOutboundDomain(req: components.OutboundDomainRequest) {
+	return webapi.post<components.OutboundDomainResponse>(`/api/admin/outbound/domains`, req)
+}
+
+/**
+ * @description 
+ * @param params
+ */
+export function checkOutboundDomain(params: components.OutboundIDRequestParams, id: string) {
+	return webapi.post<components.OutboundDomainInfo>(`/api/admin/outbound/domains/${id}/check`, params)
+}
+
+/**
+ * @description 
+ * @param params
+ */
+export function listOutboundDrafts(params: components.OutboundListRequestParams) {
+	return webapi.get<components.OutboundDraftList>(`/api/admin/outbound/drafts`, params)
+}
+
+/**
+ * @description 
+ * @param params
+ * @param req
+ */
+export function editOutboundDraft(params: components.OutboundEditDraftRequestParams, req: components.OutboundEditDraftRequest, id: string) {
+	return webapi.put<components.Response>(`/api/admin/outbound/drafts/${id}`, params, req)
+}
+
+/**
+ * @description 
+ * @param req
+ */
+export function reviewOutboundDrafts(req: components.OutboundReviewRequest) {
+	return webapi.post<components.OutboundReviewResponse>(`/api/admin/outbound/drafts/review`, req)
+}
+
+/**
+ * @description 
+ * @param req
+ */
+export function setOutboundEnabled(req: components.OutboundEnabledRequest) {
+	return webapi.put<components.Response>(`/api/admin/outbound/enabled`, req)
+}
+
+/**
+ * @description 
+ * @param params
+ */
+export function explainOutbound(params: components.OutboundExplainRequestParams) {
+	return webapi.get<components.OutboundExplainResponse>(`/api/admin/outbound/explain`, params)
+}
+
+/**
+ * @description 
+ * @param req
+ */
+export function addOutboundMailboxes(req: components.OutboundAddMailboxesRequest) {
+	return webapi.post<components.OutboundAddMailboxesResponse>(`/api/admin/outbound/mailboxes`, req)
+}
+
+/**
+ * @description 
+ * @param params
+ */
+export function listOutboundMaterials(params: components.OutboundMaterialListRequestParams) {
+	return webapi.get<components.OutboundMaterialList>(`/api/admin/outbound/materials`, params)
+}
+
+/**
+ * @description 
+ * @param req
+ */
+export function createOutboundMaterial(req: components.OutboundMaterialRequest) {
+	return webapi.post<components.OutboundMaterial>(`/api/admin/outbound/materials`, req)
+}
+
+/**
+ * @description 
+ * @param params
+ * @param req
+ */
+export function updateOutboundMaterial(params: components.UpdateOutboundMaterialRequestParams, req: components.UpdateOutboundMaterialRequest, id: string) {
+	return webapi.put<components.OutboundMaterial>(`/api/admin/outbound/materials/${id}`, params, req)
+}
+
+/**
+ * @description 
+ * @param params
+ */
+export function deleteOutboundMaterial(params: components.OutboundMaterialIDRequestParams, id: string) {
+	return webapi.delete<components.Response>(`/api/admin/outbound/materials/${id}`, params)
+}
+
+/**
+ * @description 
+ */
+export function getOutboundPace() {
+	return webapi.get<components.OutboundPace>(`/api/admin/outbound/pace`)
+}
+
+/**
+ * @description 
+ * @param req
+ */
+export function setOutboundPace(req: components.OutboundPaceRequest) {
+	return webapi.put<components.OutboundPace>(`/api/admin/outbound/pace`, req)
+}
+
+/**
+ * @description 
+ * @param req
+ */
+export function pauseOutbound(req: components.OutboundPauseRequest) {
+	return webapi.post<components.Response>(`/api/admin/outbound/pause`, req)
+}
+
+/**
+ * @description 
+ */
+export function getOutboundProfile() {
+	return webapi.get<components.OutboundProfile>(`/api/admin/outbound/profile`)
+}
+
+/**
+ * @description 
+ * @param req
+ */
+export function updateOutboundProfile(req: components.OutboundProfile) {
+	return webapi.put<components.OutboundProfile>(`/api/admin/outbound/profile`, req)
+}
+
+/**
+ * @description 
+ * @param params
+ */
+export function listOutboundProspects(params: components.OutboundListProspectsRequestParams) {
+	return webapi.get<components.OutboundProspectList>(`/api/admin/outbound/prospects`, params)
+}
+
+/**
+ * @description 
+ * @param req
+ */
+export function addOutboundProspects(req: components.OutboundAddProspectsRequest) {
+	return webapi.post<components.OutboundAddProspectsResponse>(`/api/admin/outbound/prospects`, req)
+}
+
+/**
+ * @description 
+ * @param params
+ */
+export function markOutboundPartner(params: components.OutboundIDRequestParams, id: string) {
+	return webapi.post<components.Response>(`/api/admin/outbound/prospects/${id}/partner`, params)
+}
+
+/**
+ * @description 
+ * @param params
+ */
+export function listOutboundReplies(params: components.OutboundListRepliesRequestParams) {
+	return webapi.get<components.OutboundReplyList>(`/api/admin/outbound/replies`, params)
+}
+
+/**
+ * @description 
+ * @param params
+ * @param req
+ */
+export function answerOutboundReply(params: components.OutboundAnswerRequestParams, req: components.OutboundAnswerRequest, id: string) {
+	return webapi.post<components.Response>(`/api/admin/outbound/replies/${id}/answer`, params, req)
+}
+
+/**
+ * @description 
+ * @param params
+ * @param req
+ */
+export function classifyOutboundReply(params: components.OutboundClassifyRequestParams, req: components.OutboundClassifyRequest, id: string) {
+	return webapi.post<components.Response>(`/api/admin/outbound/replies/${id}/classify`, params, req)
+}
+
+/**
+ * @description 
+ */
+export function listOutboundSegments() {
+	return webapi.get<components.OutboundSegmentList>(`/api/admin/outbound/segments`)
+}
+
+/**
+ * @description 
+ * @param req
+ */
+export function createOutboundSegment(req: components.OutboundSegmentRequest) {
+	return webapi.post<components.OutboundSegment>(`/api/admin/outbound/segments`, req)
+}
+
+/**
+ * @description 
+ * @param params
+ * @param req
+ */
+export function updateOutboundSegment(params: components.UpdateOutboundSegmentRequestParams, req: components.UpdateOutboundSegmentRequest, id: string) {
+	return webapi.put<components.OutboundSegment>(`/api/admin/outbound/segments/${id}`, params, req)
+}
+
+/**
+ * @description 
+ * @param params
+ */
+export function deleteOutboundSegment(params: components.OutboundIDRequestParams, id: string) {
+	return webapi.delete<components.Response>(`/api/admin/outbound/segments/${id}`, params)
+}
+
+/**
+ * @description 
+ * @param params
+ * @param req
+ */
+export function addOutboundSegmentProspects(params: components.OutboundSegmentAddRequestParams, req: components.OutboundSegmentAddRequest, id: string) {
+	return webapi.post<components.OutboundAddProspectsResponse>(`/api/admin/outbound/segments/${id}/prospects`, params, req)
+}
+
+/**
+ * @description 
+ * @param req
+ */
+export function updateOutboundSettings(req: components.OutboundSettingsRequest) {
+	return webapi.put<components.Response>(`/api/admin/outbound/settings`, req)
+}
+
+/**
+ * @description 
+ * @param params
+ */
+export function listMailboxConnections(params: components.MailboxConnectionListRequestParams) {
+	return webapi.get<components.MailboxConnectionList>(`/api/admin/outbound/connections`, params)
+}
+
+/**
+ * @description 
+ * @param req
+ */
+export function addMailboxConnection(req: components.MailboxConnectionRequest) {
+	return webapi.post<components.MailboxConnection>(`/api/admin/outbound/connections`, req)
+}
+
+/**
+ * @description 
+ * @param params
+ * @param req
+ */
+export function updateMailboxConnection(params: components.UpdateMailboxConnectionRequestParams, req: components.UpdateMailboxConnectionRequest, id: string) {
+	return webapi.put<components.MailboxConnection>(`/api/admin/outbound/connections/${id}`, params, req)
+}
+
+/**
+ * @description 
+ * @param params
+ */
+export function removeMailboxConnection(params: components.MailboxConnectionIDRequestParams, id: string) {
+	return webapi.delete<components.Response>(`/api/admin/outbound/connections/${id}`, params)
+}
+
+/**
+ * @description 
+ * @param params
+ * @param req
+ */
+export function buyMailboxService(params: components.MailboxServiceBuyRequestParams, req: components.MailboxServiceBuyRequest, id: string) {
+	return webapi.post<components.MailboxServiceBuyResponse>(`/api/admin/outbound/connections/${id}/buy`, params, req)
+}
+
+/**
+ * @description 
+ * @param params
+ * @param req
+ */
+export function connectMailboxServiceDomain(params: components.MailboxServiceConnectRequestParams, req: components.MailboxServiceConnectRequest, id: string) {
+	return webapi.post<components.MailboxServiceDomainResponse>(`/api/admin/outbound/connections/${id}/domains`, params, req)
+}
+
+/**
+ * @description 
+ * @param params
+ */
+export function getMailboxServiceInventory(params: components.MailboxConnectionIDRequestParams, id: string) {
+	return webapi.get<components.MailboxServiceInventory>(`/api/admin/outbound/connections/${id}/inventory`, params)
+}
+
+/**
+ * @description 
+ * @param params
+ */
+export function deleteMailboxServiceMailbox(params: components.MailboxServiceDeleteRequestParams, id: string, mailbox_id: string) {
+	return webapi.delete<components.Response>(`/api/admin/outbound/connections/${id}/mailboxes/${mailbox_id}`, params)
+}
+
+/**
+ * @description 
+ * @param params
+ * @param req
+ */
+export function quoteMailboxService(params: components.MailboxServiceQuoteRequestParams, req: components.MailboxServiceQuoteRequest, id: string) {
+	return webapi.post<components.MailboxServiceQuote>(`/api/admin/outbound/connections/${id}/quotes`, params, req)
+}
+
+/**
+ * @description 
+ * @param params
+ * @param req
+ */
+export function syncMailboxService(params: components.MailboxServiceSyncRequestParams, req: components.MailboxServiceSyncRequest, id: string) {
+	return webapi.post<components.MailboxServiceSyncResponse>(`/api/admin/outbound/connections/${id}/sync`, params, req)
+}
+
+/**
+ * @description 
+ * @param params
+ * @param req
+ */
+export function moveOutboundDomainConnection(params: components.MoveDomainConnectionRequestParams, req: components.MoveDomainConnectionRequest, id: string) {
+	return webapi.put<components.MailboxConnection>(`/api/admin/outbound/domains/${id}/connection`, params, req)
+}
+
+/**
+ * @description 
+ * @param params
+ * @param req
+ */
+export function moveSendingDomain(params: components.MoveDomainRequestParams, req: components.MoveDomainRequest, id: string) {
+	return webapi.put<components.Response>(`/api/admin/sending/domains/${id}/pathway`, params, req)
+}
+
+/**
+ * @description 
+ * @param params
+ * @param req
+ */
+export function setMailboxDailyLimit(params: components.MailboxDailyLimitRequestParams, req: components.MailboxDailyLimitRequest, id: string) {
+	return webapi.put<components.Response>(`/api/admin/sending/mailboxes/${id}/daily-limit`, params, req)
+}
+
+/**
+ * @description 
+ */
+export function listSendingPathways() {
+	return webapi.get<components.SendingPathwayList>(`/api/admin/sending/pathways`)
+}
+
+/**
+ * @description 
+ * @param req
+ */
+export function createSendingPathway(req: components.SendingPathwayRequest) {
+	return webapi.post<components.SendingPathway>(`/api/admin/sending/pathways`, req)
+}
+
+/**
+ * @description 
+ * @param params
+ * @param req
+ */
+export function updateSendingPathway(params: components.UpdateSendingPathwayRequestParams, req: components.UpdateSendingPathwayRequest, id: string) {
+	return webapi.put<components.SendingPathway>(`/api/admin/sending/pathways/${id}`, params, req)
+}
+
+/**
+ * @description 
+ * @param params
+ */
+export function deleteSendingPathway(params: components.SendingPathwayIDRequestParams, id: string) {
+	return webapi.delete<components.Response>(`/api/admin/sending/pathways/${id}`, params)
 }
 
 /**
@@ -718,6 +1211,14 @@ export function deleteSequence(params: components.GetSequenceRequestParams, id: 
  */
 export function getSequenceStats(params: components.SequenceStatsRequestParams, id: string) {
 	return webapi.get<components.SequenceStatsResponse>(`/api/admin/sequences/${id}/stats`, params)
+}
+
+/**
+ * @description "Enroll a contact of the brand in one of its sequences, as the signed-in member (the same enrollment as the SDK route)"
+ * @param req
+ */
+export function adminEnrollInSequence(req: components.EnrollSequenceRequest) {
+	return webapi.post<components.EnrollSequenceResponse>(`/api/admin/sequences/enroll`, req)
 }
 
 /**
@@ -885,6 +1386,14 @@ export function getTransactionalEmailStats(params: components.GetTransactionalEm
 }
 
 /**
+ * @description "Send a test transactional email as the signed-in member, through the same send as the SDK route"
+ * @param req
+ */
+export function sendTransactionalTest(req: components.SendEmailRequest) {
+	return webapi.post<components.SendEmailResponse>(`/api/admin/transactional-emails/test`, req)
+}
+
+/**
  * @description 
  */
 export function listUsers() {
@@ -1047,6 +1556,22 @@ export function adminDeleteWebhook(params: components.DeleteWebhookRequestParams
 }
 
 /**
+ * @description "A webhook's deliveries, newest first: status, tries and next retry"
+ * @param params
+ */
+export function adminListWebhookDeliveries(params: components.ListWebhookDeliveriesRequestParams, id: string) {
+	return webapi.get<components.ListWebhookDeliveriesResponse>(`/api/admin/webhooks/${id}/deliveries`, params)
+}
+
+/**
+ * @description "Send a delivery again now, signed the same way"
+ * @param params
+ */
+export function adminResendWebhookDelivery(params: components.ResendWebhookDeliveryRequestParams, id: string, delivery_id: string) {
+	return webapi.post<components.ResendWebhookDeliveryResponse>(`/api/admin/webhooks/${id}/deliveries/${delivery_id}/resend`, params)
+}
+
+/**
  * @description 
  * @param params
  */
@@ -1087,7 +1612,7 @@ export function refreshToken(req: components.RefreshTokenRequest) {
 }
 
 /**
- * @description "User registration"
+ * @description "Create an account from an invitation (Outlet is invite-only)"
  * @param req
  */
 export function register(req: components.RegisterRequest) {
@@ -1100,6 +1625,22 @@ export function register(req: components.RegisterRequest) {
  */
 export function resetPassword(req: components.ResetPasswordRequest) {
 	return webapi.post<components.ResetPasswordResponse>(`/api/v1/auth/reset-password`, req)
+}
+
+/**
+ * @description "Email a sign-in link and code (the same answer whether or not the address has an account)"
+ * @param req
+ */
+export function sendSignInEmail(req: components.SendSignInEmailRequest) {
+	return webapi.post<components.SendSignInEmailResponse>(`/api/v1/auth/sign-in-email`, req)
+}
+
+/**
+ * @description "Sign in with the emailed link's token, or with the email and its code"
+ * @param req
+ */
+export function signInWithEmail(req: components.SignInWithEmailRequest) {
+	return webapi.post<components.LoginResponse>(`/api/v1/auth/sign-in-email/verify`, req)
 }
 
 /**
@@ -1259,6 +1800,254 @@ export function listEmailEvents(params: components.ListEmailEventsRequestParams,
 
 /**
  * @description 
+ */
+export function sdkOutboundOverview() {
+	return webapi.get<components.OutboundOverview>(`/sdk/v1/outbound`)
+}
+
+/**
+ * @description 
+ * @param req
+ */
+export function sdkCreateOutboundCampaign(req: components.OutboundCampaignRequest) {
+	return webapi.post<components.OutboundCampaignResponse>(`/sdk/v1/outbound/campaigns`, req)
+}
+
+/**
+ * @description 
+ * @param params
+ */
+export function sdkGetOutboundCampaign(params: components.OutboundIDRequestParams, id: string) {
+	return webapi.get<components.OutboundCampaignResults>(`/sdk/v1/outbound/campaigns/${id}`, params)
+}
+
+/**
+ * @description 
+ * @param req
+ */
+export function sdkSetOutboundDNSToken(req: components.OutboundDNSTokenRequest) {
+	return webapi.put<components.Response>(`/sdk/v1/outbound/dns-token`, req)
+}
+
+/**
+ * @description 
+ * @param req
+ */
+export function sdkAddOutboundDomain(req: components.OutboundDomainRequest) {
+	return webapi.post<components.OutboundDomainResponse>(`/sdk/v1/outbound/domains`, req)
+}
+
+/**
+ * @description 
+ * @param params
+ */
+export function sdkCheckOutboundDomain(params: components.OutboundIDRequestParams, id: string) {
+	return webapi.post<components.OutboundDomainInfo>(`/sdk/v1/outbound/domains/${id}/check`, params)
+}
+
+/**
+ * @description 
+ * @param params
+ */
+export function sdkListOutboundDrafts(params: components.OutboundListRequestParams) {
+	return webapi.get<components.OutboundDraftList>(`/sdk/v1/outbound/drafts`, params)
+}
+
+/**
+ * @description 
+ * @param params
+ * @param req
+ */
+export function sdkEditOutboundDraft(params: components.OutboundEditDraftRequestParams, req: components.OutboundEditDraftRequest, id: string) {
+	return webapi.put<components.Response>(`/sdk/v1/outbound/drafts/${id}`, params, req)
+}
+
+/**
+ * @description 
+ * @param req
+ */
+export function sdkReviewOutboundDrafts(req: components.OutboundReviewRequest) {
+	return webapi.post<components.OutboundReviewResponse>(`/sdk/v1/outbound/drafts/review`, req)
+}
+
+/**
+ * @description 
+ * @param params
+ */
+export function sdkExplainOutbound(params: components.OutboundExplainRequestParams) {
+	return webapi.get<components.OutboundExplainResponse>(`/sdk/v1/outbound/explain`, params)
+}
+
+/**
+ * @description 
+ * @param req
+ */
+export function sdkAddOutboundMailboxes(req: components.OutboundAddMailboxesRequest) {
+	return webapi.post<components.OutboundAddMailboxesResponse>(`/sdk/v1/outbound/mailboxes`, req)
+}
+
+/**
+ * @description 
+ * @param req
+ */
+export function sdkPauseOutbound(req: components.OutboundPauseRequest) {
+	return webapi.post<components.Response>(`/sdk/v1/outbound/pause`, req)
+}
+
+/**
+ * @description 
+ * @param params
+ */
+export function sdkListOutboundProspects(params: components.OutboundListProspectsRequestParams) {
+	return webapi.get<components.OutboundProspectList>(`/sdk/v1/outbound/prospects`, params)
+}
+
+/**
+ * @description 
+ * @param req
+ */
+export function sdkAddOutboundProspects(req: components.OutboundAddProspectsRequest) {
+	return webapi.post<components.OutboundAddProspectsResponse>(`/sdk/v1/outbound/prospects`, req)
+}
+
+/**
+ * @description 
+ * @param params
+ */
+export function sdkMarkOutboundPartner(params: components.OutboundIDRequestParams, id: string) {
+	return webapi.post<components.Response>(`/sdk/v1/outbound/prospects/${id}/partner`, params)
+}
+
+/**
+ * @description 
+ * @param params
+ */
+export function sdkListOutboundReplies(params: components.OutboundListRepliesRequestParams) {
+	return webapi.get<components.OutboundReplyList>(`/sdk/v1/outbound/replies`, params)
+}
+
+/**
+ * @description 
+ * @param params
+ * @param req
+ */
+export function sdkAnswerOutboundReply(params: components.OutboundAnswerRequestParams, req: components.OutboundAnswerRequest, id: string) {
+	return webapi.post<components.Response>(`/sdk/v1/outbound/replies/${id}/answer`, params, req)
+}
+
+/**
+ * @description 
+ * @param params
+ * @param req
+ */
+export function sdkClassifyOutboundReply(params: components.OutboundClassifyRequestParams, req: components.OutboundClassifyRequest, id: string) {
+	return webapi.post<components.Response>(`/sdk/v1/outbound/replies/${id}/classify`, params, req)
+}
+
+/**
+ * @description 
+ * @param req
+ */
+export function sdkUpdateOutboundSettings(req: components.OutboundSettingsRequest) {
+	return webapi.put<components.Response>(`/sdk/v1/outbound/settings`, req)
+}
+
+/**
+ * @description 
+ * @param params
+ */
+export function sdkListMailboxConnections(params: components.MailboxConnectionListRequestParams) {
+	return webapi.get<components.MailboxConnectionList>(`/sdk/v1/outbound/connections`, params)
+}
+
+/**
+ * @description 
+ * @param req
+ */
+export function sdkAddMailboxConnection(req: components.MailboxConnectionRequest) {
+	return webapi.post<components.MailboxConnection>(`/sdk/v1/outbound/connections`, req)
+}
+
+/**
+ * @description 
+ * @param params
+ * @param req
+ */
+export function sdkUpdateMailboxConnection(params: components.UpdateMailboxConnectionRequestParams, req: components.UpdateMailboxConnectionRequest, id: string) {
+	return webapi.put<components.MailboxConnection>(`/sdk/v1/outbound/connections/${id}`, params, req)
+}
+
+/**
+ * @description 
+ * @param params
+ */
+export function sdkRemoveMailboxConnection(params: components.MailboxConnectionIDRequestParams, id: string) {
+	return webapi.delete<components.Response>(`/sdk/v1/outbound/connections/${id}`, params)
+}
+
+/**
+ * @description 
+ * @param params
+ * @param req
+ */
+export function sdkBuyMailboxService(params: components.MailboxServiceBuyRequestParams, req: components.MailboxServiceBuyRequest, id: string) {
+	return webapi.post<components.MailboxServiceBuyResponse>(`/sdk/v1/outbound/connections/${id}/buy`, params, req)
+}
+
+/**
+ * @description 
+ * @param params
+ * @param req
+ */
+export function sdkConnectMailboxServiceDomain(params: components.MailboxServiceConnectRequestParams, req: components.MailboxServiceConnectRequest, id: string) {
+	return webapi.post<components.MailboxServiceDomainResponse>(`/sdk/v1/outbound/connections/${id}/domains`, params, req)
+}
+
+/**
+ * @description 
+ * @param params
+ */
+export function sdkGetMailboxServiceInventory(params: components.MailboxConnectionIDRequestParams, id: string) {
+	return webapi.get<components.MailboxServiceInventory>(`/sdk/v1/outbound/connections/${id}/inventory`, params)
+}
+
+/**
+ * @description 
+ * @param params
+ */
+export function sdkDeleteMailboxServiceMailbox(params: components.MailboxServiceDeleteRequestParams, id: string, mailbox_id: string) {
+	return webapi.delete<components.Response>(`/sdk/v1/outbound/connections/${id}/mailboxes/${mailbox_id}`, params)
+}
+
+/**
+ * @description 
+ * @param params
+ * @param req
+ */
+export function sdkQuoteMailboxService(params: components.MailboxServiceQuoteRequestParams, req: components.MailboxServiceQuoteRequest, id: string) {
+	return webapi.post<components.MailboxServiceQuote>(`/sdk/v1/outbound/connections/${id}/quotes`, params, req)
+}
+
+/**
+ * @description 
+ * @param params
+ * @param req
+ */
+export function sdkSyncMailboxService(params: components.MailboxServiceSyncRequestParams, req: components.MailboxServiceSyncRequest, id: string) {
+	return webapi.post<components.MailboxServiceSyncResponse>(`/sdk/v1/outbound/connections/${id}/sync`, params, req)
+}
+
+/**
+ * @description 
+ * @param params
+ * @param req
+ */
+export function sdkMoveOutboundDomainConnection(params: components.MoveDomainConnectionRequestParams, req: components.MoveDomainConnectionRequest, id: string) {
+	return webapi.put<components.MailboxConnection>(`/sdk/v1/outbound/domains/${id}/connection`, params, req)
+}
+
+/**
+ * @description 
  * @param req
  */
 export function enrollInSequence(req: components.EnrollSequenceRequest) {
@@ -1366,7 +2155,15 @@ export function validateEmail(req: components.ValidateEmailRequest) {
  * @param req
  */
 export function validateBatch(req: components.ValidateBatchRequest) {
-	return webapi.post<components.ValidateBatchResponse>(`/sdk/v1/validate/batch`, req)
+	return webapi.post<components.ValidationJobInfo>(`/sdk/v1/validate/batch`, req)
+}
+
+/**
+ * @description 
+ * @param params
+ */
+export function getValidateBatch(params: components.ValidationJobIdRequestParams, id: string) {
+	return webapi.get<components.ValidateBatchResponse>(`/sdk/v1/validate/batch/${id}`, params)
 }
 
 /**

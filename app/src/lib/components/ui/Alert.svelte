@@ -13,8 +13,8 @@
 		Lightbulb,
 		TrendingUp,
 		Scale
-	} from 'lucide-svelte';
-	import type { ComponentType } from 'svelte';
+	} from '@lucide/svelte';
+	import type { Component } from 'svelte';
 
 	let {
 		type = 'info',
@@ -29,7 +29,7 @@
 	}: {
 		type?: 'info' | 'success' | 'warning' | 'error' | 'security';
 		variant?: 'info' | 'success' | 'warning' | 'error' | 'security';
-		icon?: ComponentType | string;
+		icon?: Component<{ class?: string }> | string;
 		title?: string;
 		dismissible?: boolean;
 		dismissable?: boolean;
@@ -57,7 +57,7 @@
 		security: ShieldAlert
 	};
 
-	const iconNameMap: Record<string, ComponentType> = {
+	const iconNameMap: Record<string, Component<{ class?: string }>> = {
 		'exclamation-triangle': AlertTriangle,
 		lightbulb: Lightbulb,
 		'chart-line': TrendingUp,
@@ -73,9 +73,14 @@
 				: icon
 	);
 
-	const alertClass = $derived(
-		alertType === 'security' ? 'alert alert-warning' : `alert alert-${alertType}`
-	);
+	// Whole class names, so Tailwind finds each one in the source and builds it
+	const alertClass = $derived({
+		info: 'alert alert-info',
+		success: 'alert alert-success',
+		warning: 'alert alert-warning',
+		error: 'alert alert-error',
+		security: 'alert alert-warning'
+	}[alertType]);
 
 	const iconColorClass = $derived({
 		info: 'text-info',
@@ -88,7 +93,7 @@
 
 {#if visible}
 	<div class="{alertClass} {canDismiss ? 'pr-12' : ''} {extraClass}">
-		<Icon class="h-6 w-6 shrink-0 {iconColorClass}" />
+		<Icon class="alert-icon {iconColorClass}" />
 		<div class="flex flex-col gap-1">
 			{#if title}
 				<h3 class="font-semibold">{title}</h3>

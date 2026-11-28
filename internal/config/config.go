@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/hex"
 	"fmt"
 	"strings"
 
@@ -39,6 +40,11 @@ type Config struct {
 	Encryption struct {
 		Key string // 32-byte hex-encoded key for AES-256 encryption
 	}
+	Outbound struct {
+		// ProtectedDomains is comma-separated domains outbound never uses,
+		// beyond each brand's own sending domains.
+		ProtectedDomains string `json:",optional"`
+	}
 }
 
 // Validate checks that all required configuration values are set
@@ -49,6 +55,20 @@ func (c *Config) Validate() []string {
 	// Required for all environments
 	if c.App.BaseURL == "" {
 		errors = append(errors, "APP_BASE_URL is required")
+	}
+
+	// Admin logins are signed with these; an empty secret means anyone can
+	// forge a login
+	if c.Auth.AccessSecret == "" {
+		errors = append(errors, "JWT_SECRET is required (try: openssl rand -hex 32)")
+	}
+	if c.Auth.RefreshSecret == "" {
+		errors = append(errors, "JWT_REFRESH_SECRET is required (try: openssl rand -hex 32)")
+	}
+
+	// Email provider credentials are stored encrypted with this key
+	if key, err := hex.DecodeString(c.Encryption.Key); err != nil || len(key) != 32 {
+		errors = append(errors, "ENCRYPTION_KEY is required: 64 hex characters (try: openssl rand -hex 32)")
 	}
 
 	// Validate URLs have proper format (not empty after env expansion)
@@ -71,9 +91,8 @@ func (c *Config) MustValidate() {
 func (c *Config) ValidateAndWarn() []string {
 	var warnings []string
 
-	// Optional but recommended
-	if c.Auth.AccessSecret == "" {
-		warnings = append(warnings, "JWT_SECRET not set - authentication disabled")
+	if c.Auth.AccessSecret != "" && len(c.Auth.AccessSecret) < 32 {
+		warnings = append(warnings, "JWT_SECRET is shorter than 32 characters; use a longer random value (openssl rand -hex 32)")
 	}
 
 	return warnings

@@ -10,10 +10,24 @@ import (
 	"database/sql"
 )
 
+const acceptOrgInvitation = `-- name: AcceptOrgInvitation :execrows
+UPDATE org_invitations
+SET accepted_at = datetime('now')
+WHERE id = ?1 AND accepted_at IS NULL AND datetime(expires_at) > datetime('now')
+`
+
+func (q *Queries) AcceptOrgInvitation(ctx context.Context, id string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, acceptOrgInvitation, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const addUserToOrganization = `-- name: AddUserToOrganization :exec
 INSERT INTO org_users (org_id, user_id, role, created_at)
 VALUES (?1, ?2, ?3, datetime('now'))
-ON CONFLICT (org_id, user_id) DO UPDATE SET role = sqlc.arg(role)
+ON CONFLICT (org_id, user_id) DO UPDATE SET role = excluded.role
 `
 
 type AddUserToOrganizationParams struct {
@@ -27,6 +41,42 @@ func (q *Queries) AddUserToOrganization(ctx context.Context, arg AddUserToOrgani
 	return err
 }
 
+const createOrgInvitation = `-- name: CreateOrgInvitation :one
+INSERT INTO org_invitations (id, org_id, email, role, token, expires_at, created_at)
+VALUES (?1, ?2, ?3, ?4, ?5, datetime('now', '+7 days'), datetime('now'))
+RETURNING id, org_id, email, role, token, expires_at, accepted_at, created_at
+`
+
+type CreateOrgInvitationParams struct {
+	ID    string         `json:"id"`
+	OrgID string         `json:"org_id"`
+	Email string         `json:"email"`
+	Role  sql.NullString `json:"role"`
+	Token string         `json:"token"`
+}
+
+func (q *Queries) CreateOrgInvitation(ctx context.Context, arg CreateOrgInvitationParams) (OrgInvitation, error) {
+	row := q.db.QueryRowContext(ctx, createOrgInvitation,
+		arg.ID,
+		arg.OrgID,
+		arg.Email,
+		arg.Role,
+		arg.Token,
+	)
+	var i OrgInvitation
+	err := row.Scan(
+		&i.ID,
+		&i.OrgID,
+		&i.Email,
+		&i.Role,
+		&i.Token,
+		&i.ExpiresAt,
+		&i.AcceptedAt,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const createOrganization = `-- name: CreateOrganization :one
 INSERT INTO organizations (
     id, name, slug, api_key, max_contacts, settings, app_url, created_at, updated_at
@@ -35,7 +85,7 @@ INSERT INTO organizations (
     ?5, ?6, ?7,
     datetime('now'), datetime('now')
 )
-RETURNING id, name, slug, api_key, api_key_created_at, from_name, from_email, reply_to, max_contacts, settings, app_url, created_at, updated_at
+RETURNING id, name, slug, api_key, api_key_created_at, from_name, from_email, reply_to, max_contacts, settings, app_url, created_at, updated_at, outbound_enabled, outbound_paused_reason, mailing_address, outbound_opt_out_line, outbound_timezone, dns_token_enc, dnc_customer_domains, dnc_check_url, dnc_check_secret_enc
 `
 
 type CreateOrganizationParams struct {
@@ -73,6 +123,15 @@ func (q *Queries) CreateOrganization(ctx context.Context, arg CreateOrganization
 		&i.AppUrl,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.OutboundEnabled,
+		&i.OutboundPausedReason,
+		&i.MailingAddress,
+		&i.OutboundOptOutLine,
+		&i.OutboundTimezone,
+		&i.DnsTokenEnc,
+		&i.DncCustomerDomains,
+		&i.DncCheckUrl,
+		&i.DncCheckSecretEnc,
 	)
 	return i, err
 }
@@ -84,6 +143,22 @@ WHERE id = ?1
 
 func (q *Queries) DeleteOrganization(ctx context.Context, id string) error {
 	_, err := q.db.ExecContext(ctx, deleteOrganization, id)
+	return err
+}
+
+const deletePendingOrgInvitations = `-- name: DeletePendingOrgInvitations :exec
+DELETE FROM org_invitations
+WHERE org_id = ?1 AND email = ?2 COLLATE NOCASE AND accepted_at IS NULL
+`
+
+type DeletePendingOrgInvitationsParams struct {
+	OrgID string `json:"org_id"`
+	Email string `json:"email"`
+}
+
+// A new invitation replaces any earlier one for the same person and brand.
+func (q *Queries) DeletePendingOrgInvitations(ctx context.Context, arg DeletePendingOrgInvitationsParams) error {
+	_, err := q.db.ExecContext(ctx, deletePendingOrgInvitations, arg.OrgID, arg.Email)
 	return err
 }
 
@@ -106,8 +181,60 @@ func (q *Queries) GetOrgEmailSettings(ctx context.Context, id string) (GetOrgEma
 	return i, err
 }
 
+const getOrgInvitationByToken = `-- name: GetOrgInvitationByToken :one
+SELECT i.id, i.org_id, i.email, COALESCE(i.role, 'member') AS role, i.accepted_at,
+       CAST(datetime(i.expires_at) <= datetime('now') AS INTEGER) AS expired,
+       o.name AS org_name
+FROM org_invitations i
+JOIN organizations o ON o.id = i.org_id
+WHERE i.token = ?1
+`
+
+type GetOrgInvitationByTokenRow struct {
+	ID         string         `json:"id"`
+	OrgID      string         `json:"org_id"`
+	Email      string         `json:"email"`
+	Role       string         `json:"role"`
+	AcceptedAt sql.NullString `json:"accepted_at"`
+	Expired    int64          `json:"expired"`
+	OrgName    string         `json:"org_name"`
+}
+
+func (q *Queries) GetOrgInvitationByToken(ctx context.Context, token string) (GetOrgInvitationByTokenRow, error) {
+	row := q.db.QueryRowContext(ctx, getOrgInvitationByToken, token)
+	var i GetOrgInvitationByTokenRow
+	err := row.Scan(
+		&i.ID,
+		&i.OrgID,
+		&i.Email,
+		&i.Role,
+		&i.AcceptedAt,
+		&i.Expired,
+		&i.OrgName,
+	)
+	return i, err
+}
+
+const getOrgUserRole = `-- name: GetOrgUserRole :one
+SELECT COALESCE(role, 'member') AS role FROM org_users
+WHERE org_id = ?1 AND user_id = ?2
+`
+
+type GetOrgUserRoleParams struct {
+	OrgID  string `json:"org_id"`
+	UserID string `json:"user_id"`
+}
+
+// The person's role in one brand. No row means they don't belong to it.
+func (q *Queries) GetOrgUserRole(ctx context.Context, arg GetOrgUserRoleParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, getOrgUserRole, arg.OrgID, arg.UserID)
+	var role string
+	err := row.Scan(&role)
+	return role, err
+}
+
 const getOrganizationByAPIKey = `-- name: GetOrganizationByAPIKey :one
-SELECT id, name, slug, api_key, api_key_created_at, from_name, from_email, reply_to, max_contacts, settings, app_url, created_at, updated_at FROM organizations
+SELECT id, name, slug, api_key, api_key_created_at, from_name, from_email, reply_to, max_contacts, settings, app_url, created_at, updated_at, outbound_enabled, outbound_paused_reason, mailing_address, outbound_opt_out_line, outbound_timezone, dns_token_enc, dnc_customer_domains, dnc_check_url, dnc_check_secret_enc FROM organizations
 WHERE api_key = ?1
 LIMIT 1
 `
@@ -129,12 +256,21 @@ func (q *Queries) GetOrganizationByAPIKey(ctx context.Context, apiKey string) (O
 		&i.AppUrl,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.OutboundEnabled,
+		&i.OutboundPausedReason,
+		&i.MailingAddress,
+		&i.OutboundOptOutLine,
+		&i.OutboundTimezone,
+		&i.DnsTokenEnc,
+		&i.DncCustomerDomains,
+		&i.DncCheckUrl,
+		&i.DncCheckSecretEnc,
 	)
 	return i, err
 }
 
 const getOrganizationByID = `-- name: GetOrganizationByID :one
-SELECT id, name, slug, api_key, api_key_created_at, from_name, from_email, reply_to, max_contacts, settings, app_url, created_at, updated_at FROM organizations
+SELECT id, name, slug, api_key, api_key_created_at, from_name, from_email, reply_to, max_contacts, settings, app_url, created_at, updated_at, outbound_enabled, outbound_paused_reason, mailing_address, outbound_opt_out_line, outbound_timezone, dns_token_enc, dnc_customer_domains, dnc_check_url, dnc_check_secret_enc FROM organizations
 WHERE id = ?1
 LIMIT 1
 `
@@ -156,12 +292,21 @@ func (q *Queries) GetOrganizationByID(ctx context.Context, id string) (Organizat
 		&i.AppUrl,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.OutboundEnabled,
+		&i.OutboundPausedReason,
+		&i.MailingAddress,
+		&i.OutboundOptOutLine,
+		&i.OutboundTimezone,
+		&i.DnsTokenEnc,
+		&i.DncCustomerDomains,
+		&i.DncCheckUrl,
+		&i.DncCheckSecretEnc,
 	)
 	return i, err
 }
 
 const getOrganizationBySlug = `-- name: GetOrganizationBySlug :one
-SELECT id, name, slug, api_key, api_key_created_at, from_name, from_email, reply_to, max_contacts, settings, app_url, created_at, updated_at FROM organizations
+SELECT id, name, slug, api_key, api_key_created_at, from_name, from_email, reply_to, max_contacts, settings, app_url, created_at, updated_at, outbound_enabled, outbound_paused_reason, mailing_address, outbound_opt_out_line, outbound_timezone, dns_token_enc, dnc_customer_domains, dnc_check_url, dnc_check_secret_enc FROM organizations
 WHERE slug = ?1
 LIMIT 1
 `
@@ -183,6 +328,15 @@ func (q *Queries) GetOrganizationBySlug(ctx context.Context, slug string) (Organ
 		&i.AppUrl,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.OutboundEnabled,
+		&i.OutboundPausedReason,
+		&i.MailingAddress,
+		&i.OutboundOptOutLine,
+		&i.OutboundTimezone,
+		&i.DnsTokenEnc,
+		&i.DncCustomerDomains,
+		&i.DncCheckUrl,
+		&i.DncCheckSecretEnc,
 	)
 	return i, err
 }
@@ -257,7 +411,7 @@ func (q *Queries) GetOrganizationUsers(ctx context.Context, orgID string) ([]Get
 }
 
 const getUserOrganizations = `-- name: GetUserOrganizations :many
-SELECT o.id, o.name, o.slug, o.api_key, o.api_key_created_at, o.from_name, o.from_email, o.reply_to, o.max_contacts, o.settings, o.app_url, o.created_at, o.updated_at, ou.role as user_role
+SELECT o.id, o.name, o.slug, o.api_key, o.api_key_created_at, o.from_name, o.from_email, o.reply_to, o.max_contacts, o.settings, o.app_url, o.created_at, o.updated_at, o.outbound_enabled, o.outbound_paused_reason, o.mailing_address, o.outbound_opt_out_line, o.outbound_timezone, o.dns_token_enc, o.dnc_customer_domains, o.dnc_check_url, o.dnc_check_secret_enc, ou.role as user_role
 FROM organizations o
 JOIN org_users ou ON o.id = ou.org_id
 WHERE ou.user_id = ?1
@@ -265,20 +419,29 @@ ORDER BY o.created_at
 `
 
 type GetUserOrganizationsRow struct {
-	ID              string         `json:"id"`
-	Name            string         `json:"name"`
-	Slug            string         `json:"slug"`
-	ApiKey          string         `json:"api_key"`
-	ApiKeyCreatedAt sql.NullString `json:"api_key_created_at"`
-	FromName        sql.NullString `json:"from_name"`
-	FromEmail       sql.NullString `json:"from_email"`
-	ReplyTo         sql.NullString `json:"reply_to"`
-	MaxContacts     sql.NullInt64  `json:"max_contacts"`
-	Settings        sql.NullString `json:"settings"`
-	AppUrl          sql.NullString `json:"app_url"`
-	CreatedAt       sql.NullString `json:"created_at"`
-	UpdatedAt       sql.NullString `json:"updated_at"`
-	UserRole        sql.NullString `json:"user_role"`
+	ID                   string         `json:"id"`
+	Name                 string         `json:"name"`
+	Slug                 string         `json:"slug"`
+	ApiKey               string         `json:"api_key"`
+	ApiKeyCreatedAt      sql.NullString `json:"api_key_created_at"`
+	FromName             sql.NullString `json:"from_name"`
+	FromEmail            sql.NullString `json:"from_email"`
+	ReplyTo              sql.NullString `json:"reply_to"`
+	MaxContacts          sql.NullInt64  `json:"max_contacts"`
+	Settings             sql.NullString `json:"settings"`
+	AppUrl               sql.NullString `json:"app_url"`
+	CreatedAt            sql.NullString `json:"created_at"`
+	UpdatedAt            sql.NullString `json:"updated_at"`
+	OutboundEnabled      int64          `json:"outbound_enabled"`
+	OutboundPausedReason string         `json:"outbound_paused_reason"`
+	MailingAddress       string         `json:"mailing_address"`
+	OutboundOptOutLine   string         `json:"outbound_opt_out_line"`
+	OutboundTimezone     string         `json:"outbound_timezone"`
+	DnsTokenEnc          []byte         `json:"dns_token_enc"`
+	DncCustomerDomains   int64          `json:"dnc_customer_domains"`
+	DncCheckUrl          string         `json:"dnc_check_url"`
+	DncCheckSecretEnc    []byte         `json:"dnc_check_secret_enc"`
+	UserRole             sql.NullString `json:"user_role"`
 }
 
 func (q *Queries) GetUserOrganizations(ctx context.Context, userID string) ([]GetUserOrganizationsRow, error) {
@@ -304,6 +467,15 @@ func (q *Queries) GetUserOrganizations(ctx context.Context, userID string) ([]Ge
 			&i.AppUrl,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.OutboundEnabled,
+			&i.OutboundPausedReason,
+			&i.MailingAddress,
+			&i.OutboundOptOutLine,
+			&i.OutboundTimezone,
+			&i.DnsTokenEnc,
+			&i.DncCustomerDomains,
+			&i.DncCheckUrl,
+			&i.DncCheckSecretEnc,
 			&i.UserRole,
 		); err != nil {
 			return nil, err
@@ -320,7 +492,7 @@ func (q *Queries) GetUserOrganizations(ctx context.Context, userID string) ([]Ge
 }
 
 const listOrganizations = `-- name: ListOrganizations :many
-SELECT id, name, slug, api_key, api_key_created_at, from_name, from_email, reply_to, max_contacts, settings, app_url, created_at, updated_at FROM organizations
+SELECT id, name, slug, api_key, api_key_created_at, from_name, from_email, reply_to, max_contacts, settings, app_url, created_at, updated_at, outbound_enabled, outbound_paused_reason, mailing_address, outbound_opt_out_line, outbound_timezone, dns_token_enc, dnc_customer_domains, dnc_check_url, dnc_check_secret_enc FROM organizations
 ORDER BY created_at DESC
 `
 
@@ -347,6 +519,62 @@ func (q *Queries) ListOrganizations(ctx context.Context) ([]Organization, error)
 			&i.AppUrl,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.OutboundEnabled,
+			&i.OutboundPausedReason,
+			&i.MailingAddress,
+			&i.OutboundOptOutLine,
+			&i.OutboundTimezone,
+			&i.DnsTokenEnc,
+			&i.DncCustomerDomains,
+			&i.DncCheckUrl,
+			&i.DncCheckSecretEnc,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPendingOrgInvitations = `-- name: ListPendingOrgInvitations :many
+SELECT email, COALESCE(role, 'member') AS role, expires_at, COALESCE(created_at, '') AS created_at,
+       CAST(datetime(expires_at) <= datetime('now') AS INTEGER) AS expired
+FROM org_invitations
+WHERE org_id = ?1 AND accepted_at IS NULL
+ORDER BY created_at DESC, email
+`
+
+type ListPendingOrgInvitationsRow struct {
+	Email     string `json:"email"`
+	Role      string `json:"role"`
+	ExpiresAt string `json:"expires_at"`
+	CreatedAt string `json:"created_at"`
+	Expired   int64  `json:"expired"`
+}
+
+// A brand's invitations not yet accepted, newest first, with whether each
+// has expired.
+func (q *Queries) ListPendingOrgInvitations(ctx context.Context, orgID string) ([]ListPendingOrgInvitationsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listPendingOrgInvitations, orgID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPendingOrgInvitationsRow
+	for rows.Next() {
+		var i ListPendingOrgInvitationsRow
+		if err := rows.Scan(
+			&i.Email,
+			&i.Role,
+			&i.ExpiresAt,
+			&i.CreatedAt,
+			&i.Expired,
 		); err != nil {
 			return nil, err
 		}
@@ -368,7 +596,7 @@ SET
     api_key_created_at = datetime('now'),
     updated_at = datetime('now')
 WHERE id = ?2
-RETURNING id, name, slug, api_key, api_key_created_at, from_name, from_email, reply_to, max_contacts, settings, app_url, created_at, updated_at
+RETURNING id, name, slug, api_key, api_key_created_at, from_name, from_email, reply_to, max_contacts, settings, app_url, created_at, updated_at, outbound_enabled, outbound_paused_reason, mailing_address, outbound_opt_out_line, outbound_timezone, dns_token_enc, dnc_customer_domains, dnc_check_url, dnc_check_secret_enc
 `
 
 type RegenerateAPIKeyParams struct {
@@ -393,6 +621,15 @@ func (q *Queries) RegenerateAPIKey(ctx context.Context, arg RegenerateAPIKeyPara
 		&i.AppUrl,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.OutboundEnabled,
+		&i.OutboundPausedReason,
+		&i.MailingAddress,
+		&i.OutboundOptOutLine,
+		&i.OutboundTimezone,
+		&i.DnsTokenEnc,
+		&i.DncCustomerDomains,
+		&i.DncCheckUrl,
+		&i.DncCheckSecretEnc,
 	)
 	return i, err
 }
@@ -416,7 +653,7 @@ const updateOrgAppUrl = `-- name: UpdateOrgAppUrl :one
 UPDATE organizations
 SET app_url = ?1, updated_at = datetime('now')
 WHERE id = ?2
-RETURNING id, name, slug, api_key, api_key_created_at, from_name, from_email, reply_to, max_contacts, settings, app_url, created_at, updated_at
+RETURNING id, name, slug, api_key, api_key_created_at, from_name, from_email, reply_to, max_contacts, settings, app_url, created_at, updated_at, outbound_enabled, outbound_paused_reason, mailing_address, outbound_opt_out_line, outbound_timezone, dns_token_enc, dnc_customer_domains, dnc_check_url, dnc_check_secret_enc
 `
 
 type UpdateOrgAppUrlParams struct {
@@ -441,6 +678,15 @@ func (q *Queries) UpdateOrgAppUrl(ctx context.Context, arg UpdateOrgAppUrlParams
 		&i.AppUrl,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.OutboundEnabled,
+		&i.OutboundPausedReason,
+		&i.MailingAddress,
+		&i.OutboundOptOutLine,
+		&i.OutboundTimezone,
+		&i.DnsTokenEnc,
+		&i.DncCustomerDomains,
+		&i.DncCheckUrl,
+		&i.DncCheckSecretEnc,
 	)
 	return i, err
 }
@@ -453,7 +699,7 @@ SET
     reply_to = COALESCE(NULLIF(?3, ''), reply_to),
     updated_at = datetime('now')
 WHERE id = ?4
-RETURNING id, name, slug, api_key, api_key_created_at, from_name, from_email, reply_to, max_contacts, settings, app_url, created_at, updated_at
+RETURNING id, name, slug, api_key, api_key_created_at, from_name, from_email, reply_to, max_contacts, settings, app_url, created_at, updated_at, outbound_enabled, outbound_paused_reason, mailing_address, outbound_opt_out_line, outbound_timezone, dns_token_enc, dnc_customer_domains, dnc_check_url, dnc_check_secret_enc
 `
 
 type UpdateOrgEmailSettingsParams struct {
@@ -485,6 +731,15 @@ func (q *Queries) UpdateOrgEmailSettings(ctx context.Context, arg UpdateOrgEmail
 		&i.AppUrl,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.OutboundEnabled,
+		&i.OutboundPausedReason,
+		&i.MailingAddress,
+		&i.OutboundOptOutLine,
+		&i.OutboundTimezone,
+		&i.DnsTokenEnc,
+		&i.DncCustomerDomains,
+		&i.DncCheckUrl,
+		&i.DncCheckSecretEnc,
 	)
 	return i, err
 }
@@ -495,7 +750,7 @@ SET
     max_contacts = ?1,
     updated_at = datetime('now')
 WHERE id = ?2
-RETURNING id, name, slug, api_key, api_key_created_at, from_name, from_email, reply_to, max_contacts, settings, app_url, created_at, updated_at
+RETURNING id, name, slug, api_key, api_key_created_at, from_name, from_email, reply_to, max_contacts, settings, app_url, created_at, updated_at, outbound_enabled, outbound_paused_reason, mailing_address, outbound_opt_out_line, outbound_timezone, dns_token_enc, dnc_customer_domains, dnc_check_url, dnc_check_secret_enc
 `
 
 type UpdateOrgMaxContactsParams struct {
@@ -520,6 +775,15 @@ func (q *Queries) UpdateOrgMaxContacts(ctx context.Context, arg UpdateOrgMaxCont
 		&i.AppUrl,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.OutboundEnabled,
+		&i.OutboundPausedReason,
+		&i.MailingAddress,
+		&i.OutboundOptOutLine,
+		&i.OutboundTimezone,
+		&i.DnsTokenEnc,
+		&i.DncCustomerDomains,
+		&i.DncCheckUrl,
+		&i.DncCheckSecretEnc,
 	)
 	return i, err
 }
@@ -533,7 +797,7 @@ SET
     app_url = COALESCE(NULLIF(?4, ''), app_url),
     updated_at = datetime('now')
 WHERE id = ?5
-RETURNING id, name, slug, api_key, api_key_created_at, from_name, from_email, reply_to, max_contacts, settings, app_url, created_at, updated_at
+RETURNING id, name, slug, api_key, api_key_created_at, from_name, from_email, reply_to, max_contacts, settings, app_url, created_at, updated_at, outbound_enabled, outbound_paused_reason, mailing_address, outbound_opt_out_line, outbound_timezone, dns_token_enc, dnc_customer_domains, dnc_check_url, dnc_check_secret_enc
 `
 
 type UpdateOrganizationParams struct {
@@ -567,6 +831,15 @@ func (q *Queries) UpdateOrganization(ctx context.Context, arg UpdateOrganization
 		&i.AppUrl,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.OutboundEnabled,
+		&i.OutboundPausedReason,
+		&i.MailingAddress,
+		&i.OutboundOptOutLine,
+		&i.OutboundTimezone,
+		&i.DnsTokenEnc,
+		&i.DncCustomerDomains,
+		&i.DncCheckUrl,
+		&i.DncCheckSecretEnc,
 	)
 	return i, err
 }

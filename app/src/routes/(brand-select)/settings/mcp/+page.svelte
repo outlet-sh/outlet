@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { Card, Button, Input, Alert, Badge } from '$lib/components/ui';
-	import { Copy, ChevronDown, ChevronRight, CheckCircle } from 'lucide-svelte';
+	import { Copy, ChevronDown, ChevronRight, CheckCircle } from '@lucide/svelte';
 	import { browser } from '$app/environment';
 
 	// Dynamic endpoint based on install domain
@@ -89,7 +89,7 @@
 			{ name: 'transactional(action: stats)', desc: 'Get template statistics' }
 		],
 		'Email Designs': [
-			{ name: 'design(action: create)', desc: 'Create email design template' },
+			{ name: 'design(action: create)', desc: 'Create an email design' },
 			{ name: 'design(action: list)', desc: 'List all designs' },
 			{ name: 'design(action: get)', desc: 'Get design details' },
 			{ name: 'design(action: update)', desc: 'Update design' },
@@ -192,7 +192,7 @@
 				<Input type="text" value={mcpEndpoint} readonly class="font-mono text-sm" />
 				<Button type="secondary" onclick={copyEndpoint}>
 					{#if copiedEndpoint}
-						<CheckCircle class="h-4 w-4 text-green-500" />
+						<CheckCircle class="h-4 w-4 text-success" />
 					{:else}
 						<Copy class="h-4 w-4" />
 					{/if}

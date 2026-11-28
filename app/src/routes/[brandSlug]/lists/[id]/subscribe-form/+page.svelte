@@ -11,7 +11,7 @@
 		Copy,
 		Check,
 		ExternalLink
-	} from 'lucide-svelte';
+	} from '@lucide/svelte';
 	import { getListContext } from '../listContext';
 
 	const ctx = getListContext();
@@ -68,14 +68,14 @@
 				Use this URL to link to a ready-to-use subscription page for this list.
 			</p>
 			<div class="flex items-center gap-2 flex-wrap sm:flex-nowrap">
-				<div class="flex-1 min-w-0 bg-bg-secondary px-3 py-2 rounded-md overflow-hidden">
+				<div class="grow basis-full sm:basis-0 min-w-0 bg-bg-secondary px-3 py-2 rounded-md overflow-hidden">
 					<code class="text-sm font-mono text-text truncate block">
 						{embedCode.base_url}/s/{embedCode.public_id}
 					</code>
 				</div>
 				<Button type="secondary" onclick={copyUrl} class="flex-shrink-0">
 					{#if urlCopied}
-						<Check class="mr-2 h-4 w-4 text-green-500" />
+						<Check class="mr-2 h-4 w-4 text-success" />
 						Copied
 					{:else}
 						<Copy class="mr-2 h-4 w-4" />
@@ -105,7 +105,7 @@
 				<div class="absolute top-2 right-2">
 					<Button type="secondary" size="sm" onclick={copyHtml}>
 						{#if htmlCopied}
-							<Check class="mr-1 h-3 w-3 text-green-500" />
+							<Check class="mr-1 h-3 w-3 text-success" />
 							Copied
 						{:else}
 							<Copy class="mr-1 h-3 w-3" />
@@ -138,9 +138,9 @@
 			<div class="mt-4">
 				{#if apiCodeTab === 'curl'}
 					<div class="bg-bg-secondary p-4 rounded-md overflow-x-auto max-w-full">
-						<pre class="text-sm font-mono text-text whitespace-pre-wrap break-all">{`curl -X POST ${embedCode?.base_url || 'https://your-outlet-instance.com'}/api/sdk/v1/lists/${ctx.list?.slug || 'your-list-slug'}/subscribe \\
+						<pre class="text-sm font-mono text-text whitespace-pre-wrap break-all">{`curl -X POST ${embedCode?.base_url || 'https://your-outlet-instance.com'}/sdk/v1/lists/${ctx.list?.slug || 'your-list-slug'}/subscribe \\
   -H "Content-Type: application/json" \\
-  -H "Authorization: Bearer your-api-key" \\
+  -H "X-API-Key: your-api-key" \\
   -d '{
     "email": "user@example.com",
     "name": "John Doe"
@@ -169,7 +169,7 @@ await client.lists.subscribeToList('${ctx.list?.slug || 'your-list-slug'}', {
 
 import (
     "context"
-    outlet "github.com/localrivet/outlet/sdk/go"
+    outlet "github.com/outlet-sh/outlet/sdk/go"
 )
 
 func main() {
@@ -189,7 +189,7 @@ func main() {
 }`}</pre>
 					</div>
 					<p class="text-xs text-text-muted mt-2">
-						Install: <code class="bg-bg-secondary px-1 py-0.5 rounded">go get github.com/localrivet/outlet/sdk/go</code>
+						Install: <code class="bg-bg-secondary px-1 py-0.5 rounded">go get github.com/outlet-sh/outlet/sdk/go</code>
 					</p>
 				{:else if apiCodeTab === 'python'}
 					<div class="bg-bg-secondary p-4 rounded-md overflow-x-auto max-w-full">

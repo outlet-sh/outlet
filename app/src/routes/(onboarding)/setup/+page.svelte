@@ -6,7 +6,7 @@
 	import { Card, Input, Alert, Select, Steps } from '$lib/components/ui';
 	import AwsIamPolicy from '$lib/components/admin/AwsIamPolicy.svelte';
 	import type { StepItem } from '$lib/components/ui/Steps.svelte';
-	import { ChevronRight, Check, Loader2, HelpCircle, Shield, Key, Cloud, ExternalLink, Globe } from 'lucide-svelte';
+	import { ChevronRight, Check, Loader2, HelpCircle, Shield, Key, Cloud, ExternalLink, Globe } from '@lucide/svelte';
 
 	type Step = 'loading' | 'admin' | 'aws' | 'complete';
 	let currentStep = $state<Step>('loading');
@@ -107,8 +107,8 @@
 
 			if (!status.has_admin) {
 				currentStep = 'admin';
-			} else if (!status.has_aws) {
-				// Admin exists but no AWS credentials - check if logged in
+			} else if (!status.has_aws && !status.has_smtp) {
+				// Admin exists but no email provider - check if logged in
 				// Mark admin step as already completed
 				completedSteps.add('admin');
 				if (authStore.isAuthenticated) {
@@ -238,8 +238,8 @@
 				<!-- Admin Creation Step -->
 				<div>
 					<div class="text-center mb-6">
-						<div class="mx-auto w-16 h-16 rounded-full bg-primary/10 flex items-center justify-center mb-6">
-							<Shield class="w-8 h-8 text-primary" />
+						<div class="mx-auto w-12 h-12 rounded-full bg-primary/10 flex items-center justify-center mb-4">
+							<Shield class="w-6 h-6 text-primary" />
 						</div>
 						<h1 class="text-2xl font-bold text-text mb-2">Create Admin Account</h1>
 						<p class="text-text-muted">
@@ -259,6 +259,7 @@
 							<Input
 								id="admin-company"
 								type="text"
+								autocomplete="organization"
 								placeholder="Your company name"
 								bind:value={adminCompany}
 								required
@@ -270,6 +271,7 @@
 							<Input
 								id="admin-name"
 								type="text"
+								autocomplete="name"
 								placeholder="Your name"
 								bind:value={adminName}
 								required
@@ -281,6 +283,7 @@
 							<Input
 								id="admin-email"
 								type="email"
+								autocomplete="email"
 								placeholder="admin@example.com"
 								bind:value={adminEmail}
 								required
@@ -292,6 +295,8 @@
 							<Input
 								id="admin-password"
 								type="password"
+								autocomplete="new-password"
+								reveal
 								placeholder="Minimum 8 characters"
 								bind:value={adminPassword}
 								required
@@ -303,6 +308,8 @@
 							<Input
 								id="admin-confirm-password"
 								type="password"
+								autocomplete="new-password"
+								reveal
 								placeholder="Confirm your password"
 								bind:value={adminConfirmPassword}
 								required
@@ -336,8 +343,8 @@
 				<!-- AWS Credentials Step -->
 				<div>
 					<div class="text-center mb-6">
-						<div class="mx-auto w-16 h-16 rounded-full bg-primary/10 flex items-center justify-center mb-6">
-							<Cloud class="w-8 h-8 text-primary" />
+						<div class="mx-auto w-12 h-12 rounded-full bg-primary/10 flex items-center justify-center mb-4">
+							<Cloud class="w-6 h-6 text-primary" />
 						</div>
 						<h1 class="text-2xl font-bold text-text mb-2">Connect Amazon SES</h1>
 						<p class="text-text-muted">
@@ -407,8 +414,8 @@
 			{:else if currentStep === 'complete'}
 				<!-- Complete Step -->
 				<div class="text-center">
-					<div class="mx-auto w-16 h-16 rounded-full bg-green-500/10 flex items-center justify-center mb-6">
-						<Check class="w-8 h-8 text-green-500" />
+					<div class="mx-auto w-16 h-16 rounded-full bg-success/10 flex items-center justify-center mb-6">
+						<Check class="w-8 h-8 text-success" />
 					</div>
 					<h2 class="text-2xl font-bold text-text mb-2">You're all set!</h2>
 					<p class="text-text-muted mb-8">
@@ -439,15 +446,15 @@
 					</p>
 					<ul class="space-y-3 text-sm text-text-muted">
 						<li class="flex items-start gap-2">
-							<Check class="w-4 h-4 text-green-500 mt-0.5 shrink-0" />
+							<Check class="w-4 h-4 text-success mt-0.5 shrink-0" />
 							<span>Full access to all features</span>
 						</li>
 						<li class="flex items-start gap-2">
-							<Check class="w-4 h-4 text-green-500 mt-0.5 shrink-0" />
+							<Check class="w-4 h-4 text-success mt-0.5 shrink-0" />
 							<span>Can create additional users</span>
 						</li>
 						<li class="flex items-start gap-2">
-							<Check class="w-4 h-4 text-green-500 mt-0.5 shrink-0" />
+							<Check class="w-4 h-4 text-success mt-0.5 shrink-0" />
 							<span>Manage lists and campaigns</span>
 						</li>
 					</ul>
@@ -455,7 +462,7 @@
 
 				<Card>
 					<div class="flex items-center gap-2 mb-4">
-						<Globe class="w-5 h-5 text-blue-500" />
+						<Globe class="w-5 h-5 text-info" />
 						<h3 class="font-semibold text-text">Timezone Setting</h3>
 					</div>
 					<p class="text-sm text-text-muted mb-2">
@@ -470,7 +477,7 @@
 
 				<Card>
 					<div class="flex items-center gap-2 mb-4">
-						<HelpCircle class="w-5 h-5 text-amber-500" />
+						<HelpCircle class="w-5 h-5 text-warning" />
 						<h3 class="font-semibold text-text">Password Requirements</h3>
 					</div>
 					<ul class="space-y-2 text-sm text-text-muted">
@@ -508,7 +515,7 @@
 				<!-- Complete Help -->
 				<Card>
 					<div class="flex items-center gap-2 mb-4">
-						<HelpCircle class="w-5 h-5 text-amber-500" />
+						<HelpCircle class="w-5 h-5 text-warning" />
 						<h3 class="font-semibold text-text">What's next?</h3>
 					</div>
 					<ul class="space-y-3 text-sm text-text-muted">

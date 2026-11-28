@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/outlet-sh/outlet/internal/access"
 	"github.com/outlet-sh/outlet/internal/services/email"
 	"github.com/outlet-sh/outlet/internal/svc"
 	"github.com/outlet-sh/outlet/internal/types"
@@ -26,22 +27,24 @@ func NewDetectSESQuotaLogic(ctx context.Context, svcCtx *svc.ServiceContext) *De
 }
 
 func (l *DetectSESQuotaLogic) DetectSESQuota(req *types.DetectSESQuotaRequest) (resp *types.SESQuotaResponse, err error) {
+	if _, err := access.Require(l.ctx, l.svcCtx.DB, req.OrgId, access.Admin); err != nil {
+		return nil, err
+	}
+
 	accessKey := req.AWSAccessKey
 	secretKey := req.AWSSecretKey
 	region := req.AWSRegion
 
-	// If credentials not provided, try to use org's stored credentials
+	// If credentials not provided, use the named ses pathway's (or the
+	// platform's)
 	if accessKey == "" || secretKey == "" {
-		config, err := email.GetOrgEmailConfig(l.ctx, l.svcCtx.DB, req.OrgId)
+		storedRegion, storedAccess, storedSecret, err := email.AWSCredentials(l.ctx, l.svcCtx.DB, l.svcCtx.CryptoService, req.OrgId, req.PathwayId)
 		if err != nil {
-			return nil, fmt.Errorf("failed to get org config: %w", err)
+			return nil, fmt.Errorf("no AWS credentials to check: %w", err)
 		}
-		if config.HasOwnAWSCredentials() {
-			accessKey = config.AWSAccessKey
-			secretKey = config.AWSSecretKey
-			if region == "" {
-				region = config.AWSRegion
-			}
+		accessKey, secretKey = storedAccess, storedSecret
+		if region == "" {
+			region = storedRegion
 		}
 	}
 

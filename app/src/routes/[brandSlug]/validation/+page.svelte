@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { formatDate } from '$lib/dates';
 	import { page } from '$app/stores';
 	import { goto } from '$app/navigation';
 	import {
@@ -28,7 +29,7 @@
 		ValidationBadge,
 		ValidationBar
 	} from '$lib/components/ui';
-	import { MailCheck, Plus, Search, Upload, Users, ListChecks } from 'lucide-svelte';
+	import { MailCheck, Plus, Search, Upload, Users, ListChecks } from '@lucide/svelte';
 	import {
 		VALIDATION_STATUSES,
 		ACTIVE_JOB_STATUSES,
@@ -37,8 +38,7 @@
 		jobStatusVariant,
 		parseCSV,
 		detectEmailColumn,
-		extractEmails,
-		formatDate
+		extractEmails
 	} from '$lib/validation';
 
 	let basePath = $derived(`/${$page.params.brandSlug}`);
@@ -178,7 +178,7 @@
 		showNewJob = true;
 		if (!listsLoaded) {
 			try {
-				const res = await listLists();
+				const res = await listLists({});
 				lists = res.lists || [];
 			} catch (err) {
 				console.error('Failed to load lists:', err);
@@ -363,7 +363,7 @@
 					</div>
 					<div class="flex justify-between gap-4">
 						<dt>Checked</dt>
-						<dd>{formatDate(checkResult.processed_at)}</dd>
+						<dd>{formatDate(checkResult.processed_at, 'datetime') || '-'}</dd>
 					</div>
 				</dl>
 			</div>
@@ -456,7 +456,7 @@
 									<span class="text-text-muted">-</span>
 								{/if}
 							</td>
-							<td class="text-text-muted whitespace-nowrap">{formatDate(job.created_at)}</td>
+							<td class="text-text-muted whitespace-nowrap">{formatDate(job.created_at, 'datetime') || '-'}</td>
 						</tr>
 					{/each}
 				</tbody>

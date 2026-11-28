@@ -12,15 +12,19 @@
 		Mail,
 		Ban,
 		Trash2,
-		MailCheck
-	} from 'lucide-svelte';
+		MailCheck,
+		Zap,
+		Megaphone
+	} from '@lucide/svelte';
+	import { repliesWaitingLabel } from '$lib/stores/outbound.svelte';
 
 	interface Props {
 		brandSlug: string;
 		orgName?: string;
+		repliesWaiting?: number; // outbound replies waiting for an answer: Outbound's badge
 	}
 
-	const { brandSlug, orgName = 'Outlet' }: Props = $props();
+	const { brandSlug, orgName = 'Outlet', repliesWaiting = 0 }: Props = $props();
 
 	const STORAGE_KEY = 'sidebar-collapsed';
 
@@ -47,10 +51,12 @@
 	// Sequences/Autoresponders live inside Lists now
 	const navItems = [
 		{ id: 'dashboard', label: 'Dashboard', href: '', icon: LayoutDashboard, exact: true },
+		{ id: 'transactional', label: 'Transactional', href: '/transactional', icon: Zap },
 		{ id: 'campaigns', label: 'Campaigns', href: '/campaigns', icon: Send },
+		{ id: 'outbound', label: 'Outbound', href: '/outbound', icon: Megaphone },
 		{ id: 'lists', label: 'Lists', href: '/lists', icon: Users },
 		{ id: 'validation', label: 'Validation', href: '/validation', icon: MailCheck },
-		{ id: 'templates', label: 'Templates', href: '/templates', icon: FileText },
+		{ id: 'templates', label: 'Designs', href: '/templates', icon: FileText },
 		{ id: 'housekeeping', label: 'Housekeeping', href: '/housekeeping', icon: Trash2 },
 		{ id: 'blocklist', label: 'Blocklist', href: '/blocklist', icon: Ban },
 	];
@@ -87,15 +93,20 @@
 	<nav class="sidebar-nav">
 		{#each navItems as item}
 			{@const Icon = item.icon}
+			{@const badge = item.id === 'outbound' ? repliesWaiting : 0}
 			<a
 				href="{basePath}{item.href}"
 				class="sidebar-link"
 				class:active={isActive(item.href, item.exact)}
 				title={collapsed ? item.label : undefined}
+				aria-label={badge > 0 ? `${item.label}, ${repliesWaitingLabel(badge)}` : undefined}
 			>
 				<Icon class="sidebar-icon" />
 				{#if !collapsed}
 					<span class="sidebar-label">{item.label}</span>
+				{/if}
+				{#if badge > 0}
+					<span class="sidebar-badge" aria-hidden="true">{badge > 99 ? '99+' : badge}</span>
 				{/if}
 			</a>
 		{/each}

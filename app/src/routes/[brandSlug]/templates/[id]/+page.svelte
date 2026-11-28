@@ -26,7 +26,7 @@
 		Trash2,
 		Eye,
 		X
-	} from 'lucide-svelte';
+	} from '@lucide/svelte';
 
 	// Get template ID from URL
 	let templateId = $derived($page.params.id);
@@ -107,7 +107,7 @@
 			editIsActive = template.is_active;
 		} catch (err) {
 			console.error('Failed to load template:', err);
-			error = 'Failed to load template';
+			error = 'Failed to load design';
 		} finally {
 			loading = false;
 		}
@@ -132,7 +132,7 @@
 			setTimeout(() => { saved = false; }, 2000);
 		} catch (err: any) {
 			console.error('Failed to save template:', err);
-			error = err.message || 'Failed to save template';
+			error = err.message || 'Failed to save design';
 		} finally {
 			saving = false;
 		}
@@ -152,7 +152,7 @@
 			await deleteEmailDesign({}, templateId);
 			goto(`${basePath}/templates`);
 		} catch (err: any) {
-			error = err.message || 'Failed to delete template';
+			error = err.message || 'Failed to delete design';
 		} finally {
 			deleting = false;
 		}
@@ -184,7 +184,7 @@
 </script>
 
 <svelte:head>
-	<title>{template?.name || 'Template'} | Outlet</title>
+	<title>{template?.name || 'Design'} | Outlet</title>
 </svelte:head>
 
 {#if loading}
@@ -193,10 +193,10 @@
 	</div>
 {:else if !template}
 	<div class="p-6">
-		<Alert type="error" title="Template not found">
-			<p>The requested template could not be found.</p>
+		<Alert type="error" title="Design not found">
+			<p>The requested design could not be found.</p>
 			<Button type="primary" class="mt-3" onclick={() => goto(`${basePath}/templates`)}>
-				Back to Templates
+				Back to Designs
 			</Button>
 		</Alert>
 	</div>
@@ -205,8 +205,8 @@
 	<div class="fixed inset-0 z-50 bg-base-200">
 		<div class="h-full flex flex-col">
 			<!-- Header -->
-			<div class="bg-base-100 border-b border-base-300 px-6 py-4 flex items-center justify-between flex-shrink-0">
-				<div class="flex items-center gap-4">
+			<div class="editor-header">
+				<div class="flex items-center gap-4 min-w-0">
 					<button
 						type="button"
 						onclick={handleCancel}
@@ -214,13 +214,13 @@
 					>
 						<ArrowLeft class="h-5 w-5" />
 					</button>
-					<div>
-						<div class="flex items-center gap-2">
+					<div class="min-w-0">
+						<div class="flex flex-wrap items-center gap-2">
 							<input
 								type="text"
 								bind:value={editName}
-								placeholder="Template Name"
-								class="text-lg font-semibold text-base-content bg-transparent border-none focus:outline-none focus:ring-0 placeholder:text-base-content/40 w-64"
+								placeholder="Design Name"
+								class="text-lg font-semibold text-base-content bg-transparent border-none focus:outline-none focus:ring-0 placeholder:text-text-muted w-full sm:w-64"
 							/>
 							<Badge variant={getCategoryVariant(editCategory)} size="sm">
 								{getCategoryLabel(editCategory)}
@@ -231,10 +231,10 @@
 								<Badge variant="default" size="sm">Inactive</Badge>
 							{/if}
 						</div>
-						<p class="text-xs text-base-content/50">Email Template</p>
+						<p class="text-xs text-text-muted">Email Design</p>
 					</div>
 				</div>
-				<div class="flex items-center gap-3">
+				<div class="flex flex-wrap items-center gap-3">
 					<Button type="secondary" onclick={handleCancel}>
 						<X class="mr-2 h-4 w-4" />
 						Cancel
@@ -269,15 +269,15 @@
 			{/if}
 
 			<!-- Content -->
-			<div class="flex-1 overflow-hidden flex">
+			<div class="editor-body">
 				<!-- Left Sidebar - Settings -->
-				<div class="w-80 bg-base-100 border-r border-base-300 p-6 overflow-y-auto flex-shrink-0">
+				<div class="editor-side">
 					<div class="space-y-6">
 						<!-- Slug (readonly) -->
 						<div>
 							<label class="form-label">Slug</label>
 							<p class="text-sm text-base-content/70 bg-base-200 px-3 py-2 rounded-md font-mono">{editSlug}</p>
-							<p class="mt-1 text-xs text-base-content/50 italic">Cannot be changed after creation</p>
+							<p class="mt-1 text-xs text-text-muted italic">Cannot be changed after creation</p>
 						</div>
 
 						<!-- Description -->
@@ -321,18 +321,18 @@
 							</p>
 							<Button type="danger" size="sm" onclick={() => showDeleteConfirm = true}>
 								<Trash2 class="mr-2 h-4 w-4" />
-								Delete Template
+								Delete Design
 							</Button>
 						</div>
 					</div>
 				</div>
 
 				<!-- Main Editor Area -->
-				<div class="flex-1 flex flex-col overflow-hidden p-6 gap-4">
+				<div class="editor-main">
 					<div class="flex-1 min-h-0">
 						<EmailEditor
 							bind:value={editHtmlBody}
-							placeholder="Start designing your email template..."
+							placeholder="Start building your email design..."
 							showVariableInserts={false}
 							onInsertVariable={(fn) => insertVariable = fn}
 							class="h-full"
@@ -355,7 +355,7 @@
 							placeholder="Auto-generated from HTML if left empty..."
 							rows={4}
 						/>
-						<p class="mt-1 text-xs text-base-content/50 italic">
+						<p class="mt-1 text-xs text-text-muted italic">
 							Plain text version for email clients that don't support HTML.
 						</p>
 					</div>
@@ -382,7 +382,7 @@
 
 <AlertDialog
 	bind:open={showDeleteConfirm}
-	title="Delete Template"
+	title="Delete Design"
 	description={`Are you sure you want to delete "${template?.name}"? This action cannot be undone.`}
 	actionLabel={deleting ? 'Deleting...' : 'Delete'}
 	actionType="danger"

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/outlet-sh/outlet/internal/access"
 	"github.com/outlet-sh/outlet/internal/errorx"
 	"github.com/outlet-sh/outlet/internal/services/email"
 	"github.com/outlet-sh/outlet/internal/svc"
@@ -27,6 +28,10 @@ func NewGetPlatformSESQuotaLogic(ctx context.Context, svcCtx *svc.ServiceContext
 }
 
 func (l *GetPlatformSESQuotaLogic) GetPlatformSESQuota() (resp *types.SESQuotaResponse, err error) {
+	if _, err := access.Require(l.ctx, l.svcCtx.DB, "", access.SuperAdmin); err != nil {
+		return nil, err
+	}
+
 	// Get AWS credentials from platform settings
 	awsSettings, err := l.svcCtx.DB.GetPlatformSettingsByCategory(l.ctx, "aws")
 	if err != nil {
@@ -69,9 +74,9 @@ func (l *GetPlatformSESQuotaLogic) GetPlatformSESQuota() (resp *types.SESQuotaRe
 		}
 	}
 
-	// If no credentials configured, return an error
+	// No SES credentials: the platform sends through SMTP, which is no error
 	if accessKey == "" || secretKey == "" {
-		return nil, errorx.NewBadRequestError("AWS credentials not configured. Please configure AWS SES in settings.")
+		return &types.SESQuotaResponse{Configured: false}, nil
 	}
 
 	// Default region if not set
@@ -94,6 +99,7 @@ func (l *GetPlatformSESQuotaLogic) GetPlatformSESQuota() (resp *types.SESQuotaRe
 	}
 
 	return &types.SESQuotaResponse{
+		Configured:      true,
 		Max24HourSend:   quota.Max24HourSend,
 		MaxSendRate:     quota.MaxSendRate,
 		SentLast24Hours: quota.SentLast24Hours,

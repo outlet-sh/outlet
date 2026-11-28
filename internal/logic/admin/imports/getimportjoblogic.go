@@ -2,11 +2,9 @@ package imports
 
 import (
 	"context"
-	"errors"
-	"strconv"
 
+	"github.com/outlet-sh/outlet/internal/access"
 	"github.com/outlet-sh/outlet/internal/db"
-	"github.com/outlet-sh/outlet/internal/middleware"
 	"github.com/outlet-sh/outlet/internal/svc"
 	"github.com/outlet-sh/outlet/internal/types"
 
@@ -28,9 +26,9 @@ func NewGetImportJobLogic(ctx context.Context, svcCtx *svc.ServiceContext) *GetI
 }
 
 func (l *GetImportJobLogic) GetImportJob(req *types.GetImportJobRequest) (resp *types.ImportJobInfo, err error) {
-	orgID, ok := l.ctx.Value(middleware.OrgIDKey).(string)
-	if !ok {
-		return nil, errors.New("org_id not found in context")
+	orgID, err := access.RequireBrand(l.ctx, l.svcCtx.DB, access.Member)
+	if err != nil {
+		return nil, err
 	}
 
 	job, err := l.svcCtx.DB.GetImportJob(l.ctx, db.GetImportJobParams{
@@ -42,26 +40,6 @@ func (l *GetImportJobLogic) GetImportJob(req *types.GetImportJobRequest) (resp *
 		return nil, err
 	}
 
-	listID := ""
-	if job.ListID.Valid {
-		listID = strconv.FormatInt(job.ListID.Int64, 10)
-	}
-
-	status := "pending"
-	if job.Status.Valid {
-		status = job.Status.String
-	}
-
-	return &types.ImportJobInfo{
-		Id:            job.ID,
-		OrgId:         job.OrgID,
-		ListId:        listID,
-		Type:          job.Type,
-		Status:        status,
-		Filename:      job.Filename,
-		TotalRows:     int(job.TotalRows.Int64),
-		ProcessedRows: int(job.ProcessedRows.Int64),
-		SuccessCount:  int(job.SuccessCount.Int64),
-		ErrorCount:    int(job.ErrorCount.Int64),
-	}, nil
+	info := jobInfo(job)
+	return &info, nil
 }

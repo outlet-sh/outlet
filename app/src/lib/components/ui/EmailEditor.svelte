@@ -12,7 +12,7 @@
 		AlignLeft,
 		AlignCenter,
 		AlignRight
-	} from 'lucide-svelte';
+	} from '@lucide/svelte';
 
 	interface Variable {
 		name: string;
@@ -73,16 +73,17 @@
 					color: #333;
 				}
 				#editor-root:focus { outline: none; }
+				#editor-root:empty::before { content: attr(data-placeholder); color: #9ca3af; pointer-events: none; }
 			</style>
 		`;
 
-		const content = value || `<p>${placeholder}</p>`;
-
-		// Put content directly in editable div so email's styles apply
-		shadowRoot.innerHTML = baseStyles + `<div id="editor-root" contenteditable="true">${content}</div>`;
+		// Put content directly in editable div so email's styles apply. The
+		// placeholder is only shown (CSS, while empty), never written into the email.
+		shadowRoot.innerHTML = baseStyles + `<div id="editor-root" contenteditable="true">${value}</div>`;
 
 		editableDiv = shadowRoot.querySelector('#editor-root');
 		if (editableDiv) {
+			editableDiv.setAttribute('data-placeholder', placeholder);
 			editableDiv.addEventListener('input', syncWysiwygToHtml);
 		}
 	}
@@ -96,13 +97,22 @@
 
 	function syncWysiwygToHtml() {
 		if (editableDiv) {
+			// Deleting everything leaves a stray <br> or empty paragraph behind;
+			// that is no content, so the editor is emptied and shows its placeholder
+			if (isBlank(editableDiv)) {
+				editableDiv.innerHTML = '';
+			}
 			value = editableDiv.innerHTML;
 		}
 	}
 
+	function isBlank(el: HTMLElement): boolean {
+		return el.textContent?.trim() === '' && !el.querySelector(':not(br, p, div, span)');
+	}
+
 	function syncHtmlToWysiwyg() {
 		if (editableDiv && editorMode === 'visual') {
-			editableDiv.innerHTML = value || `<p>${placeholder}</p>`;
+			editableDiv.innerHTML = value;
 		}
 	}
 
@@ -220,13 +230,13 @@
 
 <div class="email-editor flex flex-col h-full {extraClass}">
 	<!-- Editor Mode Tabs & Variables -->
-	<div class="flex items-center justify-between gap-4 mb-4 flex-shrink-0">
-		<div class="flex items-center gap-4">
+	<div class="flex flex-wrap items-center justify-between gap-4 mb-4 flex-shrink-0">
+		<div class="flex flex-wrap items-center gap-4">
 			<div class="flex rounded-lg border border-border overflow-hidden">
 				<button
 					type="button"
 					onclick={switchToVisual}
-					class="px-4 py-2 text-sm font-medium flex items-center gap-2 {editorMode === 'visual' ? 'bg-primary text-white' : 'bg-bg text-text hover:bg-bg-secondary'}"
+					class="px-4 py-2 text-sm font-medium flex items-center gap-2 {editorMode === 'visual' ? 'bg-primary text-primary-content' : 'bg-bg text-text hover:bg-bg-secondary'}"
 				>
 					<Eye size={16} />
 					Visual
@@ -234,7 +244,7 @@
 				<button
 					type="button"
 					onclick={switchToHtml}
-					class="px-4 py-2 text-sm font-medium flex items-center gap-2 border-l border-border {editorMode === 'html' ? 'bg-primary text-white' : 'bg-bg text-text hover:bg-bg-secondary'}"
+					class="px-4 py-2 text-sm font-medium flex items-center gap-2 border-l border-border {editorMode === 'html' ? 'bg-primary text-primary-content' : 'bg-bg text-text hover:bg-bg-secondary'}"
 				>
 					<Code size={16} />
 					HTML
@@ -242,7 +252,7 @@
 				<button
 					type="button"
 					onclick={switchToText}
-					class="px-4 py-2 text-sm font-medium flex items-center gap-2 border-l border-border {editorMode === 'text' ? 'bg-primary text-white' : 'bg-bg text-text hover:bg-bg-secondary'}"
+					class="px-4 py-2 text-sm font-medium flex items-center gap-2 border-l border-border {editorMode === 'text' ? 'bg-primary text-primary-content' : 'bg-bg text-text hover:bg-bg-secondary'}"
 				>
 					<FileText size={16} />
 					Text
@@ -260,7 +270,7 @@
 					<button
 						type="button"
 						onclick={() => insertVariable(`{{${variable.name}}}`)}
-						class="px-2 py-1 text-xs font-mono rounded transition-colors {variable.required ? 'bg-yellow-100 hover:bg-yellow-200 text-yellow-800' : 'bg-bg-secondary hover:bg-border text-text-muted'}"
+						class="px-2 py-1 text-xs font-mono rounded transition-colors {variable.required ? 'bg-warning/15 hover:bg-warning/25 text-warning' : 'bg-bg-secondary hover:bg-border text-text-muted'}"
 						title={variable.label || variable.name}
 					>{`{{${variable.name}}}`}</button>
 				{/each}

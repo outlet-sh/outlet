@@ -64,12 +64,12 @@ func validationHandler(toolCtx *mcpctx.ToolContext) func(ctx context.Context, re
 					input.Action, input.Resource, strings.Join(validActions, ", ")),
 				"action")
 		}
-		if err := toolCtx.RequireBrand(); err != nil {
+		if err := toolCtx.RequireBrand(ctx); err != nil {
 			return nil, nil, err
 		}
 
 		svc := toolCtx.Svc().Validation
-		brandID := toolCtx.BrandID()
+		brandID := toolCtx.BrandID(ctx)
 		var (
 			out any
 			err error
